@@ -89,7 +89,7 @@ Wiring:
 | GND | GND |
 | 5V | VCC (Vin) |
 
-The jumper and pad settings and the amplifier gain are in [docs/HARDWARE.md](docs/HARDWARE.md).
+The jumper and pad settings and the amplifier gain are in [docs/HARDWARE.md](docs/HARDWARE.md). A 3D-printable case for the XIAO with the PCM5102 MK2.0 board is in [case/](case/README.md).
 
 Leave D0, D1 and D2 (GPIO 1, 0 and 25) and the JTAG pads GPIO 2 to 5 unconnected; the firmware uses them inside the chip.
 
@@ -178,6 +178,7 @@ The console commands are in [docs/CODE.md](docs/CODE.md), section 7.
 - [docs/CODE.md](docs/CODE.md): firmware internals and console commands
 - [docs/HARDWARE.md](docs/HARDWARE.md): wiring for the XIAO ESP32-C5 with the PCM5102 MK2.0 DAC board or the Adafruit 6513 amplifier board
 - [docs/DIAGNOSIS.md](docs/DIAGNOSIS.md): analysing a dropout or audio fault yourself
+- [case/README.md](case/README.md): a 3D-printable case for the XIAO ESP32-C5 with the PCM5102 MK2.0 DAC board
 - [tools/README.md](tools/README.md): the PC tools, and how to log and record
 - [CONTRIBUTING.md](CONTRIBUTING.md): how the project works, building, testing, what it accepts
 

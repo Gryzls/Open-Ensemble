@@ -30,3 +30,5 @@ Dark mode (`prefers-color-scheme: dark`): ink `#E6EAEF`, subtitle grey `#A9B1BC`
 
 `tool-80x24.svg` (994 x 635.6): a screenshot of the setup tool in an 80x24 terminal (feed list, Bar panel with Link: GOOD, playback and spectrum), written by `tools/open_ensemble_tool.py --screenshot`; for README.md "Set up" and tools/README.md "Host tools".
 `setup.jpg` (900 x 554 pixels): the Seeed Studio XIAO ESP32-C5 and the PCM5102 MK2.0 DAC board side by side; for README.md "Why".
+
+`case.png` (1400 x 560 pixels): two renders of the printed case from `case/tray.step` and `case/sleeve.step`: left the closed case seen from above the front panel, right the tray with the sleeve removed, the XIAO ESP32-C5 beside the PCM5102 MK2.0 DAC board (the DAC board drawn as plain blocks); for case/README.md.

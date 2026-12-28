@@ -38,6 +38,8 @@ The six-pin header is VCC, GND, GND, LRCK, DATA, BCK; either GND works. Set the 
 | GND | GND |
 | 5V | VCC |
 
+**Case.** A 3D-printable case for the XIAO with this board, with openings for the RCA and 3.5 mm jacks, the USB-C connector and an SMA antenna connector, is in [case/](../case/README.md): the STEP and 3MF files, what to print and how to assemble it.
+
 ### Adafruit 6513 stereo MAX98357A amplifier board
 
 Two MAX98357A chips, screw terminals LEFT and RIGHT, pins Vin, GND, BCLK, LRC, DIN and GAIN. There is no master clock: the chips take their clocks from BCLK, and the firmware's 42480 Hz, 16-bit, 32 fs stream needs no setting.
@@ -61,7 +63,7 @@ Both chips share BCLK, LRC and DIN on the board, so the same three wires feed bo
 
 Other PCM5102A boards: bare boards with solder pads take FMT low, FLT low, DEMP low, XSMT high and SCK tied to GND, and run from 3V3 or 5V.
 
-**Antenna.** The XIAO has a U.FL (MHF1) connector only. Fit a dual-band 2.4/5 GHz antenna of 2 to 3 dBi through a short U.FL pigtail, mounted upright and away from metal (MHF4 pigtails do not fit). Antennas have not been measured here; feedback on better ones is welcome ([README](../README.md#board-and-antenna), "Board and antenna").
+**Antenna.** The XIAO has a U.FL (MHF1) connector only. Fit a dual-band 2.4/5 GHz antenna of 2 to 3 dBi through a short U.FL pigtail, mounted upright and away from metal (MHF4 pigtails do not fit). The printed [case](../case/README.md) has a hole for a U.FL to SMA bulkhead pigtail. Antennas have not been measured here; feedback on better ones is welcome ([README](../README.md#board-and-antenna), "Board and antenna").
 
 **Pins to leave unconnected.** D0 (GPIO 1), D1 (GPIO 0) and D2 (GPIO 25) are internal loopback pads for the IQ tap, as are the JTAG pads GPIO 2-5 on the back of the board: the firmware routes the radio's sample bits out to these pads and reads them back. Leave them free, with no pull-ups, jumpers or wires: the chip drives these pads, so anything connected loads the sample bits and can break the capture, and a short to ground or supply stresses the pin. The yellow user LED on GPIO 27 sits on another loopback pad and flickers with the IQ data; that is harmless.
 

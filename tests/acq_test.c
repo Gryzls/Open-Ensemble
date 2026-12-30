@@ -3316,22 +3316,42 @@ static void test_carrier_follow(void)
 {
     unsigned car = 0;
     uint32_t sw = 0;
-    TEST_ASSERT_FALSE_MESSAGE(cf_step(&car, &sw, 0, true, true),
+    TEST_ASSERT_FALSE_MESSAGE(cf_step(&car, &sw, 0, true, true, false),
                               "stream on the followed carrier: the other demodulated");
-    TEST_ASSERT_TRUE_MESSAGE(cf_step(&car, &sw, 0, false, true),
+    TEST_ASSERT_TRUE_MESSAGE(cf_step(&car, &sw, 0, false, true, false),
                              "stream missing: the other carrier not demodulated");
-    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, true));
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, true, false));
     TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 1,
                              "stream found on the upper carrier: not followed");
-    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, true));
-    TEST_ASSERT_TRUE(cf_step(&car, &sw, 1, false, true));
-    TEST_ASSERT_FALSE(cf_step(&car, &sw, 0, false, true));
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, true, false));
+    TEST_ASSERT_TRUE(cf_step(&car, &sw, 1, false, true, false));
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 0, false, true, false));
     TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 1, "stream on neither carrier: moved");
-    TEST_ASSERT_FALSE_MESSAGE(cf_step(&car, &sw, 1, false, false),
+    TEST_ASSERT_FALSE_MESSAGE(cf_step(&car, &sw, 1, false, false, false),
                               "no time left: the other carrier demodulated");
-    TEST_ASSERT_TRUE(cf_step(&car, &sw, 1, false, true));
-    TEST_ASSERT_FALSE(cf_step(&car, &sw, 0, true, true));
+    TEST_ASSERT_TRUE(cf_step(&car, &sw, 1, false, true, false));
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 0, true, true, false));
     TEST_ASSERT_TRUE_MESSAGE(car == 0 && sw == 2, "stream back on the lower carrier: not followed");
+    /* long bursts: no time for the other carrier, the followed one's frame whole without the
+     * stream (it moved): followed there from the next burst, which finds it first */
+    TEST_ASSERT_FALSE_MESSAGE(cf_step(&car, &sw, 0, false, false, true),
+                              "no time, stream absent: the other carrier demodulated");
+    TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 3, "stream absent with no time left: not moved");
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, false, false));
+    TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 3, "stream found after the move: moved again");
+    /* a frame not whole (a lost segment may hold it): no move */
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, false, false, false));
+    TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 3, "stream absent from a broken frame: moved");
+    /* silent bass, long bursts: the bar leaves the stream out, so it is on neither carrier and the
+     * followed one is changed every burst; when the stream comes back, at most one frame is lost
+     * before the next burst finds it */
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, false, false, true));
+    TEST_ASSERT_TRUE_MESSAGE(car == 0 && sw == 4, "stream on neither carrier, no time: not moved");
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 0, false, false, true));
+    TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 5,
+                             "stream on neither carrier, next burst: not moved");
+    TEST_ASSERT_FALSE(cf_step(&car, &sw, 1, true, false, false));
+    TEST_ASSERT_TRUE_MESSAGE(car == 1 && sw == 5, "stream back on the followed carrier: moved");
 }
 
 /* Other-group search with images (`chan right`, the left group 5773/5777 stored, the right group

@@ -278,7 +278,8 @@ void send_task(void *arg)
                 if (tp > s_pcm_max) s_pcm_max = tp;
                 /* whole on every carrier that can hold the played stream (car 3 and 4: both), else
                  * a frame without it is a loss: a carrier not decoded may hold it */
-                nwh += ok && pcm_whole(s_pcm, len_us, s->h.flags & 6, c, hc >= 0 ? hn : -1);
+                bool wh = ok && pcm_whole(s_pcm, len_us, s->h.flags & 6, c, hc >= 0 ? hn : -1);
+                nwh += wh;
                 s_pcm->whole = nwh >= (s_car >= 3 ? 2u : 1u);
                 /* has: the outputs I2S plays, none with a phase group filled in; a frame with one
                  * plays when the other carrier is not tried or its frame lacks them too */
@@ -287,7 +288,8 @@ void send_task(void *arg)
                      has = in && !pcm_filled(s_pcm, need);
                 if (s_car == 4)
                     more = cf_step(&s_cf, &s_cf_sw, c, has,
-                                   esp_timer_get_time() - (int64_t)t_rec < CF_SPARE_US);
+                                   esp_timer_get_time() - (int64_t)t_rec < CF_SPARE_US,
+                                   wh && !in && (s_pcm->present & need) == 0);
                 if (!j && in && !has && (s_car == 3 || more)) s_pcm[1] = *s_pcm, t_kept = t_sym;
                 if ((ok || t_kept) &&
                     (has || (s_car == 4 ? !more : s_car != 3 || j))) { /* push before the record */

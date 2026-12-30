@@ -396,8 +396,18 @@ unsigned acq_vote(unsigned *st, int v)
  * found on neither, *car stays. After carrier c's frame (has: the stream is in it): true when the
  * other carrier is to be demodulated too. The bar moves a stream rarely (at content changes in the
  * captures), so a feed costs about one carrier's demodulation (car 3: two) */
-bool cf_step(unsigned *car, uint32_t *sw, unsigned c, bool has, bool spare)
+bool cf_step(unsigned *car, uint32_t *sw, unsigned c, bool has, bool spare, bool absent)
 {
     if (has && c != *car) *car = c, ++*sw;
+    /* no time for the other carrier, and the followed one's frame passed whole without the stream
+     * (absent): it has moved. Followed there from the next burst on; without this the board stayed
+     * on the emptied carrier for as long as the bursts left no time, and filled in ~4 frames in 5
+     * (measured, an HW-Q995H in a loud film scene with 8-segment bursts: 10.6 s, 21 % of frames).
+     * With silent bass the bar leaves the stream out: on neither carrier, with long bursts the
+     * followed one changes every burst, and the frame where the stream comes back can be lost */
+    if (!has && c == *car && !spare && absent) {
+        *car ^= 1, ++*sw;
+        return false;
+    }
     return !has && c == *car && spare;
 }

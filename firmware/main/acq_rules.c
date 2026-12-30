@@ -393,20 +393,21 @@ unsigned acq_vote(unsigned *st, int v)
  * demodulates first the carrier that held the played stream last (*car), and the other one only
  * when the stream is missing from the first one's frame and there is time (spare) before the
  * playout deadline. A stream found on the other carrier moves *car there (*sw counts the moves);
- * found on neither, *car stays. After carrier c's frame (has: the stream is in it): true when the
- * other carrier is to be demodulated too. The bar moves a stream rarely (at content changes in the
- * captures), so a feed costs about one carrier's demodulation (car 3: two) */
+ * found on neither, *car stays. With no time left and the stream absent from the first one's whole
+ * frame, *car changes for the next burst, uncounted. After carrier c's frame (has: the stream is in
+ * it): true when the other carrier is to be demodulated too. The bar moves a stream when the set of
+ * streams it sends changes, so a feed costs about one carrier's demodulation (car 3: two) */
 bool cf_step(unsigned *car, uint32_t *sw, unsigned c, bool has, bool spare, bool absent)
 {
     if (has && c != *car) *car = c, ++*sw;
     /* no time for the other carrier, and the followed one's frame passed whole without the stream
-     * (absent): it has moved. Followed there from the next burst on; without this the board stayed
-     * on the emptied carrier for as long as the bursts left no time, and filled in ~4 frames in 5
-     * (measured, an HW-Q995H in a loud film scene with 8-segment bursts: 10.6 s, 21 % of frames).
-     * With silent bass the bar leaves the stream out: on neither carrier, with long bursts the
-     * followed one changes every burst, and the frame where the stream comes back can be lost */
+     * (absent): it has moved. Followed there from the next burst on; without this the board stays
+     * on the emptied carrier for as long as the bursts leave no time (measured on an HW-Q995H:
+     * about 4 frames in 5 filled in). With silent bass the bar leaves the stream out: on neither
+     * carrier, with no time left the followed one changes every burst, and the frame where the
+     * stream comes back can be lost */
     if (!has && c == *car && !spare && absent) {
-        *car ^= 1, ++*sw;
+        *car ^= 1;
         return false;
     }
     return !has && c == *car && spare;

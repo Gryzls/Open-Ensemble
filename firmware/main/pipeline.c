@@ -289,7 +289,7 @@ void send_task(void *arg)
                 if (s_car == 4)
                     more = cf_step(&s_cf, &s_cf_sw, c, has,
                                    esp_timer_get_time() - (int64_t)t_rec < CF_SPARE_US,
-                                   wh && !in && (s_pcm->present & need) == 0);
+                                   wh && !(s_pcm->present & need));
                 if (!j && in && !has && (s_car == 3 || more)) s_pcm[1] = *s_pcm, t_kept = t_sym;
                 if ((ok || t_kept) &&
                     (has || (s_car == 4 ? !more : s_car != 3 || j))) { /* push before the record */

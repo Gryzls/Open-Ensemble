@@ -105,8 +105,8 @@ extern pcm_out_t *s_pcm;
 extern unsigned s_cf;
 extern uint32_t s_cf_sw;
 /* acq_rules.c (host-testable): carrier follow (car 4) after carrier c's frame of a burst; has: the
- * played stream is in it; spare: time for the other carrier. true: demodulate the other carrier too
- */
+ * played stream is in it; spare: time for the other carrier; absent: the frame passed whole without
+ * any played channel. true: demodulate the other carrier too */
 bool cf_step(unsigned *car, uint32_t *sw, unsigned c, bool has, bool spare, bool absent);
 extern uint32_t s_sent_bytes, s_norec, s_lay, s_nolay;
 extern uint32_t s_hdr_ok, s_hdr_fix,

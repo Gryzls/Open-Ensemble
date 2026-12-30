@@ -83,7 +83,7 @@ Left and right are physical (1.2 Words used). Every burst names the speaker it i
 - **Channels chosen by the bar.** The bar picks each group's two channels itself, anywhere on the grid, re-plans several times after power-up and sometimes in between; there is no fixed channel table, and in the changes observed no adaptive selection was visible. So a receiver searches the grid for the bar rather than tuning a known channel (6.2 The receiver's steps).
 - **Power-up.** The bar boots in roughly 20 to 40 s, then sends header-only bursts until the sound starts, 22 to 36 s after its first burst depending on the source.
 - **Sound modes.** In Standard sound mode, the bar's mode whenever it is not in a surround mode, only the fourth stream (L1) is sent and the rear streams are not sent; the subwoofer feed and the centre stream, the two L1 streams, keep flowing (6.6 What a listener's actions look like on the link).
-- **Announcements and header messages.** When bitstream audio (a compressed multichannel bitstream passed to the bar instead of plain samples, PCM, 1.5 Sound quality) stops or starts, the bar announces it in the header. While the remote control is used, mute, volume and the subwoofer level send short coded messages in the header; the sound mode and the rear level menus send none. The volume itself is applied to the samples (5.4 Volume and speaker levels; 4.8 Messages in the status field).
+- **Announcements and header messages.** When bitstream audio (a compressed multichannel bitstream passed to the bar instead of plain samples, PCM, 1.5 Sound quality) stops or starts, the bar announces it in the header. While the remote control is used, mute, volume and the subwoofer level send short coded messages in the header; the sound mode and the rear level menus send none. Up to volume 10 the volume itself is applied to the samples; above 10 the samples stay at the volume-10 level and the message carries the volume (5.4 Volume and speaker levels; 4.8 Messages in the status field).
 
 ### 1.5 Sound quality
 
@@ -120,7 +120,7 @@ The base layer's error is white and rides on the signal: 6 dB louder audio means
 
 Open-Ensemble's receiver takes 8.8 to 9.9 ms from the air to the DAC by default (12 bits), and 17.8 to 18.9 ms in its full-layer mode, which waits for layers 2 and 3 (6.4 Latency choices). How much delay the bar's own speakers run is not known (6.4 Latency choices).
 
-**Volume.** The master volume is a digital gain applied in the stream, about 2.98 dB per step and the same on all four streams, so a receiver needs only a fixed output level (5.4 Volume and speaker levels).
+**Volume.** Up to volume 10 the master volume is a digital gain applied in the stream, the same on all four streams, about 2.98 dB per step (measured between volume 4 and 1). Above 10 the samples stay at the volume-10 level (measured on a HW-Q995H) and the volume travels in a status message. A receiver with a fixed output level therefore follows the bar up to volume 10 only; to follow it further it must read the message (5.4 Volume and speaker levels).
 
 **Bass alignment.** The bar mixes the bass of every source channel into the subwoofer feed with a crossover near 140-145 Hz, and the subwoofer feed lags the rear streams by about 4 ms, so a receiver that plays it beside the rear streams of the same frame reproduces the bar's own alignment.
 
@@ -357,7 +357,7 @@ While the audio goes on, the bar also sends short coded messages in the status w
 
 - **Form.** A message is a status word with a type other than `20`, on a run of 4 consecutive frames (5 in a few runs), then `20` again. The frames carry audio as usual; only the header differs (measured). Each run is one block of four consecutive frames whose group nibble is the message's receiver; it is inserted into the group nibble's regular alternation, so on the left group a run addressed to the subwoofer can follow frames with group nibble 2 directly, and the next message comes twelve frames later (measured).
 - **Runs in bursts.** The runs come singly or in bursts, about 0.2 s apart within a burst (measured). Consecutive runs of one command differ in the value: for mute the value is the state, on or off, not a press counter (inferred).
-- **Not every button.** Volume up and down send a message on both groups, and the subwoofer level on the left group. The sound mode and the rear level menus send none (measured).
+- **Not every button.** Volume up and down send a message on both groups, except between volume 0 and 9, and the subwoofer level sends one on the left group. The sound mode and the rear level menus send none (measured).
 
 **Code table.** Nibbles 7-10 are one 16-bit word over both carriers (4.3 The two carriers): a type byte (nibbles 7-8) and a value byte (nibbles 9-10), the type byte read as a class nibble (7) and a sub-type nibble (8) (inferred). The type names the message; the group nibble (nibble 18) names its receiver.
 
@@ -367,7 +367,7 @@ While the audio goes on, the bar also sends short coded messages in the status w
 | `0d` | subwoofer (1) | `4b` stop, `59` start | bitstream announcement, first form | 4 frames; `59` also 16 |
 | `26` | rears (2, 3) | `ee` stop, `fc` start | bitstream announcement, second form | 4 frames |
 | `0c` | rears (3) | `01` on, `00` off | mute | 4 frames; 5 on header-only frames |
-| `0a`, `0b` | `0a` subwoofer (1), `0b` rears (2, 3) | signed byte (`a8` ... `ff`), the new volume: -64 at volume 14, -60, -56 at 15, 16, then rising by 2 to -36, then by 1 to -1, the highest; -88 the lowest seen | volume; on the left group the `0a` word 0.05 s before the `0b` word | 4 frames |
+| `0a`, `0b` | `0a` subwoofer (1), `0b` rears (2, 3) | signed byte (`a8` ... `ff`), the new volume: -80 at volume 10, rising by 4 to -56 at 16 (-64 at 14), then by 2 to -36 (-38 at 25), then by 1 to -1 at 100, the highest; -88 one step below 10, the lowest, and no message further down | volume; on the left group the `0a` word 0.05 s before the `0b` word | 4 frames |
 | `12` | subwoofer (1) | signed byte, 4 times the level in dB | subwoofer level | 4 frames |
 | `9b` | subwoofer (1) | `01` on, `00` off | sent once each way as the volume passed about -50: on going up, off going down; meaning open | 4 frames |
 | `0e`, `0f` | `0e` subwoofer (1), `0f` rears (2, 3) | `0e` 0 to 3, `0f` twice that | sent over and over, a few a second, while the volume code was above about -21; meaning open | 4 frames |
@@ -376,10 +376,10 @@ While the audio goes on, the bar also sends short coded messages in the status w
 - **The type bits.** Only `20` and `26` have type bit 5 set (nibble 7 value 2); every other type has it cleared (measured). Where one command goes to both receivers with the same value, the two types are adjacent, the even one to the subwoofer and the odd one to the rears (`0a`/`0b`, `0e`/`0f`); this is no general receiver bit: `0c` and `26` go to the rears, `0d` and `9b` to the subwoofer (measured). The two announcement forms differ between stop and start in the same value bits, `12` (measured; meaning open).
 - **Addressing.** The right group, with no subwoofer, never carries the subwoofer's types (`0a`, `0d`, `0e`, `12`, `9b`), and the left group carries each volume change twice (measured). Whether mute reaches the left group is open.
 - **Not a reply schedule.** The group nibble does not poll the reply slot: on the left group the subwoofer and the left rear both reply after bursts with group nibble 1 and after bursts with 2 alike (measured).
-- **Volume and subwoofer level values.** The signed value byte is in units of 0.25 dB (inferred): the subwoofer level menu is in dB and its code is 4 times the level. Read the same way, the volume codes -64, -60, -56, -54 for volume 14 to 17 are -16, -15, -14 and -13.5 dB, a volume curve with 1 dB steps around 14 to 16 that shrinks to 0.5 dB at 17, the usual shape of a volume curve. One level measurement of a steady source at two volumes would confirm it (open). Every change of the code is one step (4, 2 or 1 units, at the bottom once 8), never a skipped step; not every press changes the code, and a press that leaves it unchanged sends nothing (inferred). The highest code is -1 (-0.25 dB under this reading) and the lowest seen -88 (-22 dB); 22 dB over the whole scale does not fit the 9 dB measured in the samples from volume 4 to 1 (5.4 Volume and speaker levels), so the quarter-dB reading holds at most for the upper part of the scale (open).
+- **Volume and subwoofer level values.** The signed value byte is in units of 0.25 dB (inferred): the subwoofer level menu is in dB and its code is 4 times the level. Read the same way, the volume codes -64, -60, -56, -54 for volume 14 to 17 are -16, -15, -14 and -13.5 dB, a volume curve with 1 dB steps around 14 to 16 that shrinks to 0.5 dB at 17, the usual shape of a volume curve. A level measurement at one of the set's speakers, a steady source at two volumes above 10, would confirm it (open). Every change of the code is one step (4, 2 or 1 units, at the bottom once 8), never a skipped step; not every press changes the code, and a press that leaves it unchanged sends nothing (inferred). The codes cover the upper part of the scale, from -80 (-20 dB under this reading) at volume 10 to -1 (-0.25 dB) at 100, with one more, -88 (-22 dB), one step below 10. Up to volume 10 the volume is in the samples (5.4 Volume and speaker levels).
 - **Announcements.** The stop and start announcements (4.2 The layout) were seen only with bitstream input, never with PCM input (measured).
 
-A receiver ignores all of these and plays the frames (4.5 How the receiver uses it). What the messages and announcements look like next to the audio is in 6.6 What a listener's actions look like on the link.
+A receiver can ignore all of these and play the frames (4.5 How the receiver uses it); above volume 10 its level then stays where it was at 10, unless it reads the volume message (5.4 Volume and speaker levels). What the messages and announcements look like next to the audio is in 6.6 What a listener's actions look like on the link.
 
 
 
@@ -456,7 +456,7 @@ When each part of a frame arrives, and what holding the output for layers 2 and 
 
 ### 5.4 Volume and speaker levels
 
-The master volume is applied in the stream, as a digital gain on the samples before sending. A receiver follows the bar's volume by itself and needs only a fixed output level.
+Up to volume 10 the bar applies the master volume to the samples, as a digital gain before sending. From volume 10 up the samples stay at the volume-10 level and the volume goes to the speakers as a status message (4.8 Messages in the status field). A receiver with a fixed output level therefore follows the bar's volume by itself up to 10, and must read the message to follow it above 10.
 
 | Volume change | L0 | U0 | U1 | L1 | Per step |
 |---|---|---|---|---|---|
@@ -464,7 +464,9 @@ The master volume is applied in the stream, as a digital gain on the samples bef
 
 - Measured on the same music track at both volumes, about 2.98 dB per step between the two low settings. All four streams scale alike within 0.1 dB.
 - The gain comes before the block floating point. The shift drops by 1 or 2 steps (1.5 on average, 9 dB), and the block peak |m| stays between 64 and 128 in every frame at both volumes. The bar rescales the samples and picks a new shift; it does not just scale the mantissas.
-- The size of each single step, the curve above volume 4, volume 0 and mute are not known (open). The volume message carries a value that reads as the new gain in quarter dB (4.8 Messages in the status field); a level check against the message's value byte is open. The menu's rear, rear top and rear side levels change nothing in the bursts; the speaker applies them. The subwoofer level setting does not change the subwoofer feed (left group L1) either; the subwoofer applies it.
+- **Above volume 10.** The samples keep the volume-10 level (measured on a HW-Q995H). The message carries the volume as a signed value, type `0a` to the subwoofer and `0b` to the rears: -80 at volume 10, -64 at 14, -54 at 17, -38 at 25 and -1 at 100; one step below 10 it is -88, and further down no message comes (measured on the HW-Q990F). That the HW-Q990F also holds its samples constant above 10 fits these codes (inferred).
+- **Following the volume.** Above 10 a receiver reads the message, type `0a` for the subwoofer feed and `0b` for the rear feeds, and applies (value + 80) / 4 dB: 0 dB at volume 10, about +20 dB at 100. A receiver that never adds gain applies value / 4 dB instead: -20 dB at volume 10, -0.25 dB at 100 (inferred from the quarter-dB unit of the value).
+- The size of each single step, the curve from volume 4 to 10, volume 0 and mute are not known (open), nor how the message's step to -88 adds to the samples' own step below 10 (open). A level check of a speaker against the message's value is open. The menu's rear, rear top and rear side levels change nothing in the bursts; the speaker applies them. The subwoofer level setting does not change the subwoofer feed (left group L1) either; the subwoofer applies it.
 
 ## 6. Application: the PCM wave
 
@@ -520,10 +522,10 @@ The Open-Ensemble receiver trims its audio clock to the bar, and the trim settle
 
 ### 6.6 What a listener's actions look like on the link
 
-Volume, the rear level settings, the sound mode, the content, the digital level and the presence of the subwoofer leave the fixed header bits and the group bits the same, apart from the group bits 01 on some of the left group's frames with the subwoofer. A volume press and a subwoofer level change send a short status message of 4 frames (4.8 Messages in the status field); the level step itself comes with no other header change. The master volume reaches a receiver through the samples (5.4 Volume and speaker levels).
+Volume, the rear level settings, the sound mode, the content, the digital level and the presence of the subwoofer leave the fixed header bits and the group bits the same, apart from the group bits 01 on some of the left group's frames with the subwoofer. A volume press, except between volume 0 and 9, and a subwoofer level change send a short status message of 4 frames (4.8 Messages in the status field); the level step itself comes with no other header change. The master volume reaches a receiver through the samples up to volume 10 and through that message above it (5.4 Volume and speaker levels).
 
 - **Sound mode.** In its surround modes the bar sends all four streams. In Standard sound mode the rear streams are not sent: L0, U0 and U1 are left out, and only L1 keeps flowing.
-- **Level steps.** A step in the audio level comes with no header change of its own; the volume press that causes it sends a 4-frame status message (4.8 Messages in the status field).
+- **Level steps.** Up to volume 10 a volume press steps the audio level, with no header change of its own. Above 10 the audio level stays and the press sends a 4-frame status message (4.8 Messages in the status field).
 - **Bitstream stop and start.** When bitstream audio stops or starts, the bar sends announcements in the header (4.2 The layout). The stop announcement comes a fraction of a second after the last audio segment. The start announcement can come a few frames before the first audio segment, but it also comes with or after the first audio frames, so a receiver cannot count on it before the audio (measured).
 - **Header messages.** Some remote-control buttons send header messages (4.8 Messages in the status field). The frames are normal audio frames. A receiver that requires the status word `2000` drops their audio; one that ignores it plays them (inferred).
 

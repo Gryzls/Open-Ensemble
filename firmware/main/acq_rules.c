@@ -361,24 +361,25 @@ int acq_side(int64_t dt_us, int64_t per100, unsigned lead)
  * too (1.49 million labelled headers over 6 channel plans, 8 single frames read wrong, 7 of them on
  * a weak channel). The left group reads 10 in every cycle: on its start step and its last two steps
  * with the subwoofer, in every frame without it. The bar's third group (5865/5871 so far, L1 and U1
- * only, no L0: no speaker feed) reads 01 in every frame (acq_vote tells it from the left group).
- * The mask of the constant header bits clears them. Gate: byte 0 0x00, byte 3 0xd9, byte 4 0xb0
- * under 0xf0: values measured on the bar family's headers (learned from the air, as the constant
- * header bits are). 1 left (10 or 01), 2 right, 0 no vote */
+ * only, no L0: no speaker feed) reads 01 in every frame (acq_vote tells it from the left group),
+ * and so does the one group a bar without rear speakers sends, which carries L0 (acq_symbols). The
+ * mask of the constant header bits clears them. Gate: byte 0 0x00, byte 3 0xd9, byte 4 0xb0 under
+ * 0xf0: values measured on the bar family's headers (learned from the air, as the constant header
+ * bits are). 1 left (10 or 01), 2 right, 0 no vote */
 int acq_hdr_side(uint64_t h)
 {
     if ((h >> 32 & 0xff) || (h >> 8 & 0xff) != 0xd9 || (h & 0xf0) != 0xb0) return 0;
     return (h >> 2 & 3) == 3 ? 2 : h >> 2 & 3 ? 1 : 0;
 }
 
-/* Header side votes, v from acq_hdr_side with 01 as 3: *st = 01 votes in a row << 5 | votes in a
- * row << 2 | their side. A 10 or 11 vote counts toward its side (a different side starts again) and
- * ends a run of 01; a 01 vote leaves the side's run, so the left group's 10 votes add up across its
- * 01 steps. The side once 4 in a row agree; 3 (the third group) once THIRD_N votes of 01 come
- * without a 10 or 11 between (then kept: later votes change nothing), else 0. Measured on one
- * channel of the left group from every recorded start point: left after 7 votes (median), at most
- * 16; 01 runs of 2, up to 8 where the recording lost the 10 bursts between; never the third group
- * at THIRD_N 12 or more */
+/* Header side votes, v from acq_hdr_side with a 01 without L0 as 3: *st = 01 votes in a row << 5 |
+ * votes in a row << 2 | their side. A 10 or 11 vote counts toward its side (a different side starts
+ * again) and ends a run of 01; a 01 vote (3) leaves the side's run, so the left group's 10 votes
+ * add up across its 01 steps. The side once 4 in a row agree; 3 (the third group) once THIRD_N
+ * votes of 01 come without a 10 or 11 between (then kept: later votes change nothing), else 0.
+ * Measured on one channel of the left group from every recorded start point: left after 7 votes
+ * (median), at most 16; 01 runs of 2, up to 8 where the recording lost the 10 bursts between; never
+ * the third group at THIRD_N 12 or more */
 unsigned acq_vote(unsigned *st, int v)
 {
     unsigned s = *st & 3, n = *st >> 2 & 7, r = *st >> 5;

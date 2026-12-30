@@ -403,11 +403,11 @@ static void inv_check(const rec_t *r)
     memcpy(s, r->sym, (r->n + 3) / 4);
     pcm_stream = PCM_L0;
     if (!pcm_decode(s, r->n, &o, 7)) return;
-    /* acq_decode: the header's first 40 bits, a stream (1 + ID bit 3) exactly when segment 0 passed
-     * without the BCH decode; the side (group bits) of each lower header */
+    /* acq_decode: the header's first 40 bits, a stream (1 + ID bits 3-4) exactly when segment 0
+     * passed without the BCH decode; the side (group bits) of each lower header */
     uint64_t want = 0;
     for (int i = 0; i < 5; ++i) want = want << 8 | o.hdr[i];
-    int w = a < 0 ? a : !o.nseg || (o.seg & 3) != 1 ? 0 : 1 + (s[57] >> 3 & 1);
+    int w = a < 0 ? a : !o.nseg || (o.seg & 3) != 1 ? 0 : 1 + (s[57] >> 3 & 3);
     ++s_acq[0], s_acq[1] += a >= 0 && (a != w || h != want);
     if (a >= 0 && (a != w || h != want) && !s_first[0][0])
         snprintf(s_first[0], sizeof(s_first[0]),

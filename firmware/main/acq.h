@@ -100,11 +100,11 @@ bool acq_side_due(
     int64_t since_us); /* side check again: not the wanted side, 60 s on or audio after by=none */
 int acq_hdr_side(
     uint64_t h);   /* lower-carrier header's group bits: 1 left (10 or 01), 2 right, 0 no vote */
-#define THIRD_N 16 /* 01 votes in a row (no 10 or 11) that name the bar's third group */
-unsigned
-acq_vote(unsigned *st,
-         int v); /* header side votes (v: acq_hdr_side, 01 as 3): the side once 4 in a row
-                    agree, 3 (the third group) once THIRD_N of 01 come without a 10 or 11, else 0 */
+#define THIRD_N 16 /* 01 votes in a row (no 10, 11 or L0) that name the bar's third group */
+unsigned acq_vote(
+    unsigned *st,
+    int v); /* header side votes (v: acq_hdr_side, 01 without L0 as 3): the side once 4 in a row
+               agree, 3 (the third group) once THIRD_N of 01 come without a 10 or 11, else 0 */
 
 /* acq.c: acquisition */
 void acq_init(void);

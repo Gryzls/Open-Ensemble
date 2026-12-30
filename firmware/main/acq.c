@@ -64,6 +64,7 @@ typedef struct {
     uint8_t rms;
     uint16_t gl;
     uint8_t nseg; /* whole segments demodulated (89 + 228 n symbols from the burst start) */
+    bool l0;      /* the lower carrier's segment 0 is L0: a main group (the third group has none) */
 } ev_t;           /* the gate's in-burst rms; gain setting it was received at */
 
 static store_t s_st = {.off_hz = OFF_NONE};
@@ -199,11 +200,12 @@ void acq_symbols(unsigned mhz, unsigned car, int64_t t_us, const uint8_t *sym, i
     if (r < 0) return;
     if (hdr) /* verified: constant header bits and group bits with up to 4 bit errors corrected */
         for (int i = 0; i < 5; ++i) h = i ? h << 8 | hdr[i] : hdr[0];
+    bool l0 = !car && r == 1; /* L0 leads the lower carrier whenever the bar sends it */
     if (!car && mhz == s_vmhz &&
         q <= Q_SUSPECT) { /* the lower carrier's group bits; not an image */
         unsigned st = s_hv;
-        acq_vote(&st, acq_hdr_side(h) == 1 && !(h >> 3 & 1) ? 3 : acq_hdr_side(h)),
-            s_hv = st; /* 01: 3 */
+        acq_vote(&st, acq_hdr_side(h) == 1 && !(h >> 3 & 1) && !l0 ? 3 : acq_hdr_side(h)),
+            s_hv = st; /* 01 without L0: 3 */
     }
     int ns = (n - at - 89) / 228;
     ev_t e = {t_us + at * 2 / 3,
@@ -216,7 +218,8 @@ void acq_symbols(unsigned mhz, unsigned car, int64_t t_us, const uint8_t *sym, i
               gl,
               ns < 0    ? 0
               : ns > 16 ? 16
-                        : ns};
+                        : ns,
+              l0};
     if (!s_st.have && o.e.mhz == mhz && o.car != car &&
         llabs(e.t_us - o.e.t_us) < 20) { /* both carriers: the centre */
         if (o.r > 0)
@@ -234,9 +237,10 @@ void acq_symbols(unsigned mhz, unsigned car, int64_t t_us, const uint8_t *sym, i
 }
 
 /* The bar's third group (acq_hdr_side): channels whose group bits named it (acq_vote 3), each not
- * taken for THIRD_S after (scan, relock, partner and other-group sweeps: accept). Its channels
- * stayed fixed while the main groups re-planned. Two entries and a fixed hold; a main group
- * re-planned onto one waits out the hold (its other channel locks meanwhile, partnerless) */
+ * taken for THIRD_S after (scan, relock, partner and other-group sweeps: accept), nor its images 8
+ * MHz away. Its channels stayed fixed while the main groups re-planned. Two entries; a burst of the
+ * channel's own with L0 ends the hold: the one group of a bar without rear speakers, header-only
+ * while it was voted on, or a main group re-planned onto the channel */
 #define THIRD_S 600
 static uint16_t s_third[2];
 static int64_t s_third_t[2];
@@ -251,14 +255,8 @@ static void third_add(unsigned mhz)
     int i = s_third[0] != mhz &&
             (s_third[1] == mhz || s_third_t[1] < s_third_t[0]); /* its entry, else the oldest */
     s_third[i] = mhz, s_third_t[i] = NOW();
-    note("# THIRD %u.35 group bits 01 only: the bar's third group, skipped %u s\n", mhz, THIRD_S);
-}
-
-static bool accept(const ev_t *e)
-{
-    return !third(e->mhz) &&
-           (e->audio || (s_st.off_hz != OFF_NONE && abs(e->off_hz - s_st.off_hz) <= OFF_TOL &&
-                         !acq_beacon(e->mhz)));
+    note("# THIRD %u.35 group bits 01 only, no L0: the bar's third group, skipped %u s\n", mhz,
+         THIRD_S);
 }
 
 /* A burst as a time reference (the partner search's, the hop grid's, the side check's) must be the
@@ -268,6 +266,15 @@ static bool accept(const ev_t *e)
  * 5801's own). Anchored on one, the pair hopped each channel in the other's frames (q 13-15 deg,
  * the AGC raised both gains to the top) and the partner search took 5793, 5801's own image */
 static bool image(const ev_t *e) { return e->q > Q_SUSPECT; }
+
+static bool accept(const ev_t *e)
+{
+    for (int i = 0; i < 2; ++i)
+        if (s_third[i] == e->mhz && e->l0 && !image(e)) s_third[i] = 0, s_third_t[i] = 0;
+    return !third(e->mhz) && !(image(e) && (third(e->mhz - 8) || third(e->mhz + 8))) &&
+           (e->audio || (s_st.off_hz != OFF_NONE && abs(e->off_hz - s_st.off_hz) <= OFF_TOL &&
+                         !acq_beacon(e->mhz)));
+}
 
 /* Next accepted burst within ms; mhz 0: any channel; ref: only one frame (4.520 ms +- 50 us) off
  * ref's bursts. One event per burst: with both carriers demodulated each queues one (L header on
@@ -788,8 +795,8 @@ static void save_pending(void)
 
 /* The side from the group bits of e's channel (acq_vote; both carriers demodulated meanwhile,
  * acq_learn), without hopping, from e's grid on: until the votes decide, 50 audio bursts come or 1
- * s passes. *nb audio bursts; e: the last audio burst. Returns acq_vote's side: 1 left, 2 right, 3
- * the third group, 0 undecided */
+ * s passes. *nb audio bursts; e: the last one that is no image. Returns acq_vote's side: 1 left, 2
+ * right, 3 the third group, 0 undecided */
 static int hside(unsigned gen, ev_t *e, unsigned *nb)
 {
     ev_t f;
@@ -799,8 +806,11 @@ static int hside(unsigned gen, ev_t *e, unsigned *nb)
     for (int64_t end = NOW() + 1000000;
          *nb < 50 && !acq_vote(&st, 0) && wait_ev(gen, (end - NOW()) / 1000 + 1, &f, e->mhz, 0);
          st = s_hv) {
-        if (!f.audio || image(&f)) continue;
-        ++*nb, *e = f;
+        if (!f.audio) continue;
+        ++*nb; /* also over the image limit: with a weak channel's audio counted as none, the check
+                * ran again at once, muted, every few seconds */
+        if (image(&f)) continue;
+        *e = f;
         s_solo10 = (uint32_t)(f.t_us * 10), s_solo_ms = NOW() / 1000;
     }
     s_solo = false, s_vmhz = 0, st = s_hv;
@@ -808,10 +818,10 @@ static int hside(unsigned gen, ev_t *e, unsigned *nb)
 }
 
 /* Is mhz the bar's third group? Its group bits (acq_vote; both carriers demodulated meanwhile,
- * acq_learn) on the burst grid of t_us (us), until they decide, a 10 or 11 comes (no third group),
- * 4 of its bursts gave no vote (the header not read) or 250 ms pass: the left group shows a 10
- * within 3 of its bursts, the right group an 11 in each, the third group decides in THIRD_N (145
- * ms) */
+ * acq_learn) on the burst grid of t_us (us), until they decide, a 10, an 11 or a 01 with L0 comes
+ * (no third group), 4 of its bursts gave no vote (the header not read) or 250 ms pass: the left
+ * group shows a 10 within 3 of its bursts, the right group an 11 in each, the third group decides
+ * in THIRD_N (145 ms) */
 static bool gvote(unsigned gen, unsigned mhz, int64_t t_us)
 {
     ev_t f;

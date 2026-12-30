@@ -286,7 +286,7 @@ static void verify(const burst_t *b, int cs)
         int at, a;
         a = acq_decode(sym[c], n[c], &h, &at);
         snprintf(msg, sizeof(msg), "case %d carrier %d: acq_decode", cs, c);
-        TEST_ASSERT_EQUAL_INT_MESSAGE(ns ? 1 + (b->row[c].id >> 3 & 1) : 0, a, msg);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(ns ? 1 + (b->row[c].id >> 3 & 3) : 0, a, msg);
         TEST_ASSERT_EQUAL_INT_MESSAGE(s_lead, at, msg);
         uint64_t want = 0;
         for (int i = 0; i < 5; ++i) want = want << 8 | b->hdr[c][i];
@@ -1257,7 +1257,7 @@ static void test_header(void)
     /* pcm_head and acq_decode on a U0 burst cut at every length, from a buffer of exactly its
      * symbols: no sync word (p < 0) or not the header's 20 symbols after it: -1; the header without
      * the whole of segment 0 (p + 25 + 264 symbols): 0, read no further; segment 0 whole: its
-     * stream U, 2 */
+     * stream U0, 2 */
     static uint8_t p[9 + ENC_SEG], s2[ENC_SYM(DEMOD_LEAD, 9 + ENC_SEG) / 4 + 2];
     enc_seg_t g = {.id = 0x08, .e = 8};
     memset(p, 0, 9), enc_seg(p + 9, &g);

@@ -112,9 +112,9 @@ absent); bit 2: every failing segment; bits 8-23: segments not demodulated (pcm_
 failed, not checked (their symbols are stale: another burst's or carrier's) */
 /* One carrier's symbols (demod.c packing) with the sync word at p (acq_sync; -1 none) -> the first
  * 40 plain header bits in *hdr (header bit 0 = 1 << 39). Returns -1 without a sync or a header, 0
- * header only or segment 0 failing its checks as received (no BCH decode), 1 + its stream (0 L, 1
- * U: bit 3 of the segment ID) when it passes: the acquisition's header constants and audio per
- * burst (acq_symbols), with the segment checks' tables */
+ * header only or segment 0 failing its checks as received (no BCH decode), 1 + its stream (0 L0, 1
+ * U0, 2 L1, 3 U1: bits 3-4 of the segment ID) when it passes: the acquisition's header constants,
+ * audio and L0 per burst (acq_symbols), with the segment checks' tables */
 int pcm_head(const uint8_t *sym, int n, int p, uint64_t *hdr);
 /* After pcm_decode of carrier c (0 lower): true when the burst arrived whole on it, so a stream
  * missing there was not sent. hn: the segment count N of a header that passed hdr_check (-1:

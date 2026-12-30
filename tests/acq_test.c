@@ -184,8 +184,9 @@ int i2s_gain_db; /* i2s_out.c: the output gain, stored with the pair */
  * (from one tune to the next). sim_alias: each burst of the bar is also heard on the channels 8 MHz
  * away (the 8 MS/s images), 13 dB weaker at q 14 deg. sim_sym: the bursts go through acq_symbols as
  * symbols on the two carriers (sym_air), heard also with the LO 2 MHz off their channel, with the
- * group bits gb_fn gives each burst. Group 2 (bar[4], bar[5]) is the bar's third group: the rear
- * reply slot only, no subwoofer replies. */
+ * group bits gb_fn gives each burst; sim_l0: with L0 in the lower carrier's segment 0, as the bar
+ * sends it, L1 on group 2. Group 2 (bar[4], bar[5]) is the bar's third group: the rear reply slot
+ * only, no subwoofer replies. */
 #define T0 1000000LL
 enum { B_BAR, B_BETWEEN, B_REPLY, B_FOREIGN, B_ALIAS };
 static bool sim_req; /* the run ended (a new request, as a console command makes) */
@@ -197,6 +198,8 @@ static unsigned (*gb_fn)(
     unsigned g,
     int64_t f);         /* sim_sym: group bits (header bits 36-37) of group g's burst in frame f */
 static unsigned sym_gb; /* the burst on the air's group bits, 0 as listed */
+static bool sim_l0;
+static const uint8_t *sym_a; /* sim_l0: the burst on the air's lower carrier with audio */
 static unsigned weak_mhz,
     weak_g; /* bursts on weak_mhz heard only at a gain setting of weak_g or more */
 static unsigned short_mhz,
@@ -236,7 +239,8 @@ static void sim_q(const void *e)
  * stream in segment 0, as with the side test tone, else header only) and upper (U header, header
  * only), each after a LEAD-symbol lead */
 static uint8_t sym_lo[1024], sym_lo_h[1024], sym_hi[1024], sym_hi_a[1024];
-static int n_lo, n_lo_h, n_hi, n_hi_a;
+static uint8_t sym_l[2][1024]; /* the lower carrier with L0, L1 in segment 0, its only one */
+static int n_lo, n_lo_h, n_hi, n_hi_a, n_l;
 static bool sim_car1, sim_up; /* sim_sym: car 1 (the lower carrier, the upper one only as pipeline.c
                                  takes both: acq_learn); the audio on the upper carrier (U header
                                  and its stream in segment 0), the lower one's header only */
@@ -248,10 +252,10 @@ static void sym_air(const ev_t *e) /* both carriers demodulated (car 3), lower f
         int d = (int)cur + (c ? 1 : -1) -
                 (int)e->mhz; /* the demodulated carrier against the burst's channel, MHz */
         bool lo_a = e->audio && !sim_up, hi_a = e->audio && sim_up;
-        const uint8_t *y = d == -1  ? lo_a ? sym_lo : sym_lo_h
+        const uint8_t *y = d == -1  ? lo_a ? sim_l0 ? sym_a : sym_lo : sym_lo_h
                            : d == 1 ? hi_a ? sym_hi_a : sym_hi
                                     : NULL;
-        int n = d == -1 ? lo_a ? n_lo : n_lo_h : hi_a ? n_hi_a : n_hi;
+        int n = d == -1 ? lo_a ? sim_l0 ? n_l : n_lo : n_lo_h : hi_a ? n_hi_a : n_hi;
         if (!y) continue;
         uint64_t h;
         uint8_t v[9] = {0}; /* sim_hdr: the header as verified, its bits as sent */
@@ -304,6 +308,7 @@ static void sim_to(int64_t t) /* the bursts that end in (gen_us, t] */
                 if (!g && IN(o, s - 560, 68)) gate_burst(B_REPLY, s - 560, 68, NULL);
             }
             if (e.mhz && s + 2500 > gen_us && s + 2500 <= t) ++sent[f & 1];
+            sym_gb = gb_fn ? gb_fn(g, f) : 0, sym_a = sym_l[g == 2];
             unsigned len = e.mhz && e.mhz == short_mhz ? short_us : 2500;
             if (e.mhz && (e.mhz != weak_mhz || sim_g >= weak_g) &&
                 (IN(e.mhz, s, len) ||
@@ -311,7 +316,6 @@ static void sim_to(int64_t t) /* the bursts that end in (gen_us, t] */
                 ++heard[f & 1];
                 if (s_hop_run && nerr < sizeof(errs) / sizeof(errs[0]))
                     errs[nerr++] = s - tune_us - s_hl;
-                sym_gb = gb_fn ? gb_fn(g, f) : 0;
                 gate_burst(B_BAR, s, len, &e);
             }
             if (sim_alias && e.mhz && (IN(e.mhz - 8, s, 2500) || IN(e.mhz + 8, s, 2500))) {
@@ -440,7 +444,7 @@ sim_reset(unsigned a,
                                  gen_us = tune_us = now_us;
     sim_ppm = grp_us[0] = grp_us[1] = grp_us[2] = 0, gb_fn = NULL,
     sim_between = sim_replies = sim_foreign = sim_dup = sim_alias = sim_sym = sim_hdr = sim_car1 =
-        sim_up = false,
+        sim_up = sim_l0 = false,
     sim_hook = NULL;
     sim_at = stop_at = INT64_MAX, hop_at = -1, s_hop_run = s_solo = false, nlines = nerr = 0;
     alias_pk = 16, sim_g = sim_ga = 60,
@@ -632,8 +636,7 @@ static void test_hdr_const_status(void)
 /* A header verified by the checks over both carriers (pipeline.c: hdr_check) as acq_symbols takes
  * it: the lower listing with a constant header bit and a group bit wrong neither matches the header
  * constants nor votes its side; with the corrected header bits given it is accepted (queued as the
- * lower half) and votes the group bits it was sent with (01, THIRD_N times in a row: the third
- * group) */
+ * lower half) and votes the group bits it was sent with (01 with L0 in segment 0: left) */
 static int listing(const char *tag, uint8_t *y);
 static void test_hdr_const_corrected(void)
 {
@@ -653,7 +656,7 @@ static void test_hdr_const_corrected(void)
     s_vmhz = 5773;
     for (int v = 0; v < 2; ++v) {
         npend = 0, s_hv = 0;
-        for (int k = 0; k < THIRD_N; ++k) /* the listing's 01: THIRD_N votes decide */
+        for (int k = 0; k < THIRD_N; ++k)
             acq_symbols(5773, 0, T0 + 4520 * k, y, n, acq_sync(y, n), 0, 350, 20, 54, 60,
                         v ? hdr : NULL);
         TEST_ASSERT_EQUAL_UINT_MESSAGE(v ? THIRD_N : 0, npend,
@@ -661,9 +664,8 @@ static void test_hdr_const_corrected(void)
                                          : "wrong header constants accepted");
         if (v) TEST_ASSERT_EQUAL_INT(0, pend[0].half);
         unsigned st = s_hv;
-        TEST_ASSERT_EQUAL_UINT_MESSAGE(v ? 3 : acq_hdr_side(h ^ 4), acq_vote(&st, 0),
-                                       "side vote"); /* h bit 2: bit 37;
-                                                      * the listing's 01 alone: the third group */
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(v ? side : acq_hdr_side(h ^ 4), acq_vote(&st, 0),
+                                       "side vote"); /* h bit 2: bit 37 */
     }
     /* both carriers while the side check counts votes (s_vmhz), also with the header constants
      * whole; not without the acquisition demodulating, nor once the side is decided and c's half
@@ -675,6 +677,37 @@ static void test_hdr_const_corrected(void)
     TEST_ASSERT_TRUE(!acq_learn(0) && acq_learn(1));
     s_demod = false, s_vmhz = 5773;
     TEST_ASSERT_FALSE(acq_learn(0) || acq_learn(1));
+    s_demod = false, s_vmhz = 0, s_st.have = 0, npend = 0;
+}
+
+/* The side vote per group bits and first segment, THIRD_N bursts each: 01 is the bar's third group
+ * without L0 (header only, or L1 in segment 0) and the left group, the one group of a bar without
+ * rear speakers, with it; 10 and 11 name their side either way */
+static void sym_init(void);
+static void test_vote_l0(void)
+{
+    static const struct {
+        unsigned g, side[3]; /* the side with L0, with L1, header only */
+    } k[] = {{1, {1, 3, 3}}, {2, {1, 1, 1}}, {3, {2, 2, 2}}};
+    sym_init();
+    s_st.have = 3, s_id[0] = 0x000203d9b0ull & s_mask[0], s_id[1] = 0x804003c030ull, s_demod = true,
+    s_vmhz = 5749;
+    for (unsigned i = 0; i < 3; ++i)
+        for (unsigned a = 0; a < 3; ++a) {
+            const uint8_t *y = a < 2 ? sym_l[a] : sym_lo_h;
+            int n = a < 2 ? n_l : n_lo_h;
+            sym_group(k[i].g), npend = 0, s_hv = 0;
+            for (int j = 0; j < THIRD_N; ++j)
+                acq_symbols(5749, 0, T0 + 9040 * j, y, n, acq_sync(y, n), 0, 350, 20, 54, 60, NULL);
+            unsigned st = s_hv;
+            snprintf(msg, sizeof(msg), "group bits %u, %s: vote", k[i].g,
+                     a == 0   ? "L0"
+                     : a == 1 ? "L1"
+                              : "header only");
+            TEST_ASSERT_EQUAL_UINT_MESSAGE(THIRD_N, npend, msg);
+            TEST_ASSERT_EQUAL_UINT_MESSAGE(k[i].side[a], acq_vote(&st, 0), msg);
+            TEST_ASSERT_TRUE_MESSAGE(pend[0].audio == (a < 2) && pend[0].l0 == !a, msg);
+        }
     s_demod = false, s_vmhz = 0, s_st.have = 0, npend = 0;
 }
 
@@ -2947,6 +2980,11 @@ static void sym_init(void)
     for (n_lo = h; n_lo < nu; ++n_lo) /* L header, the U line's segments */
         sym_lo[n_lo >> 2] = (sym_lo[n_lo >> 2] & ~(3 << (6 - 2 * (n_lo & 3)))) |
                             (symk(u, n_lo) << (6 - 2 * (n_lo & 3)));
+    for (int i = 0; i < 2; ++i) {
+        uint8_t b[9 + ENC_SEG] = {0x00, 0x02, 0x03, 0xd9, 0xb4};
+        enc_seg_t g = {.id = i ? 0x10 : 0x00, .e = 9};
+        enc_seg(b + 9, &g), n_l = enc_carrier(sym_l[i], LEAD, b, sizeof(b));
+    }
     sym_group(2); /* the listing's 01 would read as the third group: 10 */
 }
 
@@ -2955,18 +2993,13 @@ static void sym_init(void)
 static void sym_group(unsigned g)
 {
     int p = LEAD + 28 + 25 + 18, at;
+    uint8_t *const y[4] = {sym_lo, sym_lo_h, sym_l[0], sym_l[1]};
     uint64_t h;
     for (unsigned x = 0; x < 4; ++x) {
-        for (int k = 0; k < 2; ++k) {
-            uint8_t *y = k ? sym_lo_h : sym_lo;
-            y[p >> 2] ^= x << (6 - 2 * (p & 3));
-        }
+        for (int k = 0; k < 4; ++k) y[k][p >> 2] ^= x << (6 - 2 * (p & 3));
         acq_decode(sym_lo, n_lo, &h, &at);
         if ((h >> 2 & 3) == g) return;
-        for (int k = 0; k < 2; ++k) {
-            uint8_t *y = k ? sym_lo_h : sym_lo;
-            y[p >> 2] ^= x << (6 - 2 * (p & 3));
-        }
+        for (int k = 0; k < 4; ++k) y[k][p >> 2] ^= x << (6 - 2 * (p & 3));
     }
     TEST_FAIL_MESSAGE("group bits not settable");
 }
@@ -3167,6 +3200,107 @@ static void test_loop_left_cycle(void)
     TEST_ASSERT_EQUAL_INT_MESSAGE(-1, line_at("# THIRD", t0),
                                   "left group alone: rejected as the third group");
     third_expect("left group alone", t0, 5801, 5809);
+}
+
+/* A bar without rear speakers: one group, 01 in every frame, with L0, its 8 MHz images on the air
+ * too. `chan left` ends on the bar's own pair, side L by the header, playing, never # THIRD there
+ * and never on an image: cold, the scan meeting an image first; and from an image pair stored, the
+ * third group (L1, no L0) on 5865/5871 at the same time */
+static unsigned gb_one(unsigned g, int64_t f) { return 1; }
+static void one_reset(unsigned a, unsigned b)
+{
+    loop_reset(a, b), sym_lr();
+    s_st.off_hz = 0, gb_fn = gb_one, sim_l0 = sim_alias = true, s_chan = 1;
+}
+
+/* no line locks or pairs a channel that is neither a nor b */
+static void one_expect(const char *what, int64_t t0, unsigned a, unsigned b)
+{
+    for (unsigned i = 0; i < nlines; ++i) {
+        unsigned m = 0, p = 0;
+        if (lines[i].t < t0 || (sscanf(lines[i].s, "# LOCK %u", &m) != 1 &&
+                                sscanf(lines[i].s, "# PAIR %u.35 %u", &m, &p) < 1))
+            continue;
+        snprintf(msg, sizeof(msg), "%s: '%s'", what, lines[i].s);
+        TEST_ASSERT_TRUE_MESSAGE((m == a || m == b) && (!p || p == a || p == b), msg);
+    }
+}
+
+static void test_loop_one_group(void)
+{
+    for (int k = 0; k < 2; ++k) {
+        unsigned a = k ? 5821 : 5749, b = k ? 5825 : 5809;
+        const char *what = k ? "one group beside the third" : "one group";
+        one_reset(a, b);
+        if (k)
+            bar[4] = 5865, bar[5] = 5871, grp_us[2] = 900, s_st.mhz[0] = a - 8, s_st.mhz[1] = b - 8,
+            s_st.cen[0] = s_st.cen[1] = 350;
+        int64_t t0 = now_us;
+        loop_run(10000000);
+        s_demod = false;
+        one_expect(what, t0, a, b), third_expect(what, t0, a, b);
+        int i = line_i("# SIDE", t0);
+        snprintf(msg, sizeof(msg), "%s: %u # THIRD on its pair, '%s', expected side=L by=header",
+                 what, line_n(k ? "# THIRD 582" : "# THIRD", t0, now_us),
+                 i < 0 ? "none" : lines[i].s);
+        TEST_ASSERT_TRUE_MESSAGE(line_i(k ? "# THIRD 582" : "# THIRD", t0) < 0 && i >= 0 &&
+                                     strstr(lines[i].s, "side=L") &&
+                                     strstr(lines[i].s, "by=header"),
+                                 msg);
+    }
+}
+
+/* The same bar paused at the start, its stored pair locked on header-only bursts: they read as the
+ * third group and both channels are skipped, no image locked instead. With audio the first L0 ends
+ * the hold: on the pair, playing, within 6 s (the hold alone: 10 minutes) */
+static void test_loop_one_group_paused(void)
+{
+    one_reset(5749, 5809);
+    s_st.mhz[0] = 5749, s_st.mhz[1] = 5809, s_st.cen[0] = s_st.cen[1] = 350;
+    int64_t t0 = now_us;
+    quiet_until = t0 + 8000000, sim_hook = quiet_hook;
+    loop_run(14000000);
+    s_demod = false;
+    TEST_ASSERT_TRUE_MESSAGE(line_n("# THIRD 5749.35", t0, quiet_until) == 1 &&
+                                 line_n("# THIRD 5809.35", t0, quiet_until) == 1,
+                             "one group paused: header-only bursts not taken for the third group");
+    one_expect("one group paused", t0, 5749, 5809);
+    third_expect("one group paused, then audio", t0, 5749, 5809);
+}
+
+/* The third group alone with audio (L1, no L0) and its images: once its channels are skipped no
+ * image of them is locked or paired either */
+static void test_loop_third_image(void)
+{
+    one_reset(0, 0);
+    bar[4] = 5821, bar[5] = 5825; /* clear of the beacon channels */
+    int64_t t0 = now_us;
+    loop_run(15000000);
+    s_demod = false;
+    TEST_ASSERT_TRUE_MESSAGE(line_at("# THIRD 5821.35", t0) > 0 &&
+                                 line_at("# THIRD 5825.35", t0) > 0,
+                             "third group with images: not skipped");
+    one_expect("third group with images", t0, 5821, 5825);
+    TEST_ASSERT_TRUE_MESSAGE(acq_mute(), "third group with images: not muted");
+}
+
+/* The same bar at a weak place, every burst at 13 deg, over the image limit: the group bits do not
+ * count, so the side stays open. The bursts are audio all the same: after three undecided checks
+ * the group plays, and the next check comes a minute later */
+static bool q13_hook(unsigned g, int64_t f, int64_t *s, ev_t *e) { return e->q = 52, true; }
+static void test_loop_one_group_weak(void)
+{
+    one_reset(5749, 5809);
+    sim_alias = false, sim_hook = q13_hook;
+    int64_t t0 = now_us;
+    loop_run(40000000);
+    s_demod = false;
+    unsigned n = line_n("# SIDE 5", t0, now_us), r = line_n("# SIDE retry", t0, now_us);
+    int i = line_i("# SIDE 5", t0);
+    snprintf(msg, sizeof(msg), "weak group: %u side checks, %u retries, mute %d, first '%s'", n, r,
+             acq_mute(), i < 0 ? "none" : lines[i].s);
+    TEST_ASSERT_TRUE_MESSAGE(n == 3 && !r && !acq_mute() && strstr(lines[i].s, "by=undecided"),
+                             msg);
 }
 
 static void test_loop_learn_centre(void)
@@ -4000,6 +4134,7 @@ int main(void)
     RUN_TEST(test_hdr_const_decode);
     RUN_TEST(test_hdr_const_corrected);
     RUN_TEST(test_hdr_const_status);
+    RUN_TEST(test_vote_l0);
     RUN_TEST(test_agc);
     RUN_TEST(test_agc_dither);
     RUN_TEST(test_lanes);
@@ -4069,6 +4204,10 @@ int main(void)
     RUN_TEST(test_loop_third_alone);
     RUN_TEST(test_loop_third_partner);
     RUN_TEST(test_loop_left_cycle);
+    RUN_TEST(test_loop_one_group);
+    RUN_TEST(test_loop_one_group_paused);
+    RUN_TEST(test_loop_third_image);
+    RUN_TEST(test_loop_one_group_weak);
     RUN_TEST(test_loop_side_other_audio);
     RUN_TEST(test_hop_both_carriers);
     RUN_TEST(test_hop_anchor);

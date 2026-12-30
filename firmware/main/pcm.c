@@ -378,7 +378,7 @@ int pcm_head(const uint8_t *sym, int n, int p, uint64_t *hdr)
     uint32_t h, l;
     descramble(b, sym, n, p + 25, seg ? (int)sizeof(b) : 5);
     *hdr = (uint64_t)b[0] << 32 | (uint32_t)b[1] << 24 | b[2] << 16 | b[3] << 8 | b[4];
-    return seg && SEG_CHECK(b + 9, &h, &l) ? 1 + (b[9 + 48] >> 3 & 1) : 0;
+    return seg && SEG_CHECK(b + 9, &h, &l) ? 1 + (b[9 + 48] >> 3 & 3) : 0;
 }
 
 int acq_decode(const uint8_t *sym, int n, uint64_t *hdr, int *at)

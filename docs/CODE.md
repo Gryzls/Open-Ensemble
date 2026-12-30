@@ -83,9 +83,9 @@ Code: `lock_loop`, `hop_cb`, `partner`, `dealias`, `hside`, `gvote` in `acq.c`; 
 
 The lock loop watches hit rate and phase error per channel, repairs a starving channel (`# REPAIR`, at most 2 a minute) and declares a loss after 1.5 s without a burst while hopping (`FADE_MS`; 226 ms on one channel). The hop timer moves the LO 750 us before each expected burst (1350 us on a pair more than 16 MHz apart) and hands the gate the slot grid.
 
-The side check (`# SIDE`, once per group while `chan` is `left`, `right` or `bass`) reads the side from the lower carrier's group bits (`acq_hdr_side`); four votes in a row decide. A verified header (below) gives its corrected bits. Without a decision on the lock channel the other group is measured and its bits name ours; `chan learn` is the fallback when no group bits can be read. A check that names the other side switches group once. Until the check passes, a board with a side set plays silence (`acq_mute`); after 3 undecided checks it plays the group it has.
+The side check (`# SIDE`, once per group while `chan` is `left`, `right` or `bass`) reads the side from the lower carrier's group bits (`acq_hdr_side`); four votes in a row decide. A bar without rear speakers sends one group, with the bits 01 in every frame; it carries L0 and counts as the left group. A verified header (below) gives its corrected bits. Without a decision on the lock channel the other group is measured and its bits name ours; `chan learn` is the fallback when no group bits can be read. A check that names the other side switches group once. Until the check passes, a board with a side set plays silence (`acq_mute`); after 3 undecided checks it plays the group it has.
 
-A long run of the group-bit value that neither main group shows in every cycle marks the bar's third group, which carries no speaker feed (`THIRD_N` votes, `# THIRD`). Such a channel is rejected as lock channel or partner and skipped for 10 minutes (`THIRD_S`).
+A long run of the group bits 01 on bursts without L0 marks the bar's third group, which carries no speaker feed (`THIRD_N` votes, `# THIRD`). Such a channel is rejected as lock channel or partner and skipped for 10 minutes (`THIRD_S`), and so are its images 8 MHz away; a burst with L0 on the channel itself ends the skip.
 
 ### Samples, lanes and AGC
 
@@ -346,7 +346,7 @@ Design choices with a known ceiling: what the receiver does, what it costs, what
 - **No-partner retry.** After two failed sweeps the next comes a minute later, since every sweep cuts the audio. Cost: up to a minute on half the frames. Lift: a shorter period, with more cuts.
 - **Side retry.** While the side is not the wanted one the check repeats every 60 s. Cost: up to 2.5 s of silence each time. Lift: a longer period after each check that found no other group.
 - **Group order.** `chan learn`'s frame order is a fallback inferred from few observations. Cost: after a re-plan it must be learned again. Lift: checking it against the group bits on every lock.
-- **Third group hold.** A rejected third-group channel is skipped for a fixed 10 minutes. Cost: a main group re-planned onto it in that time plays partnerless. Lift: clearing the hold when the channel shows a main group's bits.
+- **Third group hold.** A rejected third-group channel is skipped for 10 minutes or until it carries L0. Cost: a main group re-planned onto it, or the one group of a bar without rear speakers, stays skipped while its L0 is silent. Lift: clearing the hold on the bits 10 and 11 too.
 - **Fixed rates.** Pair health uses fixed counts for 110.6 bursts a second. Lift: counts scaled from the measured period.
 - **One event per burst.** With both carriers demodulated the second carrier's acquisition event is dropped. Lift: merging the two.
 - **Fade hold.** A loss is declared after 1.5 s while hopping. Cost: a real re-plan is noticed up to 1.5 s late.

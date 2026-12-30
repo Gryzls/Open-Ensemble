@@ -6,7 +6,8 @@ One screen: the feed this board plays, the bar it follows with a one-line link v
 reception per channel, the board's DAC and playback on this PC with its level and spectrum. Find bar (f), Store (s),
 Forget bar (c) and Play on PC (p) are buttons that show their state; a, i, h, + -, v, t, r, d, ? and q are in the
 footer (h: output mode, 12-bit low latency or 16-bit with full layers two frames later, `hq on|off`; + or = or ] and
-- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12; Store keeps both).
+- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12; w: follow the bar's volume and Woofer
+level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`; Store keeps them all).
 
 At connect it sends `records off` and `start` (status reports on, no packets), then polls `stats`, `chan` and `i2s`
 every 5 s. Without --port it picks the ESP32-C5 USB serial port (303a:1001), asks if there are several, and waits
@@ -169,6 +170,11 @@ class State:
     # full-layer mode, from `stats` or `# OK hq=` (hq=), else what this tool last sent
     hq: bool = None
     dac_gain: int = None  # the board DAC's gain, dB, from `# OK i2s=` (gain=)
+    follow: bool = None  # volume follow on, from `# OK i2s=` (follow=; older firmware: none)
+    subf: bool = True  # the Woofer level followed too (subf=)
+    vol: int = None  # the bar's last volume and Woofer level, quarter dB (vol=, woofer=)
+    woofer: int = None
+    followed: int = 0  # the message type the feed follows: 0x0a sub, 0x0b rears, 0 none (followed=)
     gone: bool = False  # no board on the port
     event: str = ''  # the last event in plain words
     # fmt: off
@@ -354,6 +360,18 @@ def event_words(tag, w, f):
     }.get(tag, '')
 
 
+def follow_text(st):
+    """The follow mode and the gain it adds, as the firmware's apply_gain (the total capped at 0 dB)."""
+    if not st.follow:
+        return 'off'
+    if not st.followed:
+        return 'on, not for this feed'
+    sub = st.followed == 0x0A and st.subf
+    db = max(st.vol if st.vol is not None else -80, -80) / 4 + ((st.woofer or 0) / 4 if sub else 0)
+    db = min(db, -(st.dac_gain or 0)) if (st.dac_gain or 0) + db > 0 else db
+    return f'{"volume and Woofer" if sub else "volume"}, {db:+.1f} dB'
+
+
 def parse(st, line, now):
     """Fold one status line into st."""
     w, f = line.split(), kv(line)
@@ -389,6 +407,11 @@ def parse(st, line, now):
         st.i2s = f['i2s'] == '1'
         st.hq = f['hq'] == '1' if 'hq' in f else st.hq
         st.dac_gain = int(f['gain']) if 'gain' in f else st.dac_gain
+        st.follow = f['follow'] == '1' if 'follow' in f else st.follow
+        st.subf = f['subf'] == '1' if 'subf' in f else st.subf
+        st.vol = int(f['vol']) if 'vol' in f else st.vol
+        st.woofer = int(f['woofer']) if 'woofer' in f else st.woofer
+        st.followed = int(f['followed'], 16) if 'followed' in f else st.followed
         st.fps = st.fps if st.i2s else None
     elif tag == 'OK' and 'dump' in f:
         st.dump = f['dump'] == '1'
@@ -502,6 +525,7 @@ class SimPort:
         self.feed, self.autoplay, self.rec, self.rec_t, self.pcm_n = 'left-front', 1, False, 0, 0
         self.hq, self.hqc = int(scenario == 'hq'), [0, 0, 0]  # hqdue, hq2, hq3
         self.gain = 0
+        self.follow, self.subf = True, True
         self.boot()
 
     def boot(self):
@@ -549,7 +573,8 @@ class SimPort:
         self.say(
             f'# OK i2s={int(self.i2s)} src={"l1" if self.chan == "bass" else "l0"} cap=8 target=1 auto=1 trim=12 '
             f'mclk=10874880 err=3 frames={self.frames} conceal={self.conceal} silence=0 under=0 late=0 '
-            f'resync=1 outl=0 patched=0 gain={self.gain} pins=4,5,6'
+            f'resync=1 outl=0 patched=0 gain={self.gain} pins=4,5,6 follow={int(self.follow)} subf={int(self.subf)} '
+            f'vol=-60 woofer=0 followed={"a" if self.chan == "bass" else "b"}'
         )
 
     def group(self, chan):
@@ -618,6 +643,12 @@ class SimPort:
                 self.i2s_line()
             elif c.startswith('i2s gain ') and -40 <= int(c[9:]) <= 12:
                 self.gain = int(c[9:])
+                self.i2s_line()
+            elif c in ('i2s follow sub on', 'i2s follow sub off'):
+                self.subf = c.endswith('on')
+                self.i2s_line()
+            elif c in ('i2s follow on', 'i2s follow off'):
+                self.follow = c.endswith('on')
                 self.i2s_line()
             elif c == 'restart':
                 self.boot()
@@ -906,6 +937,7 @@ ACT = {
     'i': 'i DAC',
     'h': 'h Output mode',
     'g': '+/- DAC gain',
+    'w': 'w Follow volume',
     'v': 'v Spectrum',
     't': 't Theme',
     'r': 'r Restart',
@@ -921,6 +953,7 @@ EXPECT = {
     'p': ('dump=',),
     'h': ('# OK hq=',),
     'g': ('i2s=',),
+    'w': ('i2s=',),
     'feed': ('feed=', ' acq '),
 }  # the reply that completes each action
 STATE_SAY = {
@@ -1094,6 +1127,12 @@ def ui():
                 tooltip='DAC gain 1 dB up with + = ], down with - _ [',
             ),
             Binding('minus,underscore,left_square_bracket', 'gain(-1)', 'gain down', show=False),
+            Binding(
+                'w,W',
+                'follow',
+                'Follow',
+                tooltip="follow the bar's volume and Woofer, the volume only, or off",
+            ),
             Binding('v,V', 'spectrum', 'Spectrum'),
             Binding('t,T', 'theme', 'Theme'),
             Binding('r,R', 'twice("r")', 'Reboot'),
@@ -1335,6 +1374,7 @@ def ui():
                 'h': '16-bit, full layers, 9 ms more delay' if st.hq else '12-bit, low latency',
                 'i': f'board DAC {"on" if st.i2s else "off"}',
                 'g': f'{st.dac_gain} dB',
+                'w': ('volume and Woofer' if st.subf else 'volume only') if st.follow else 'off',
                 'p': 'on',
                 'feed': f'now playing {FEEDS[self.feed_req][0] if self.feed_req else "the feed"}',
             }[k]
@@ -1576,6 +1616,8 @@ def ui():
                     f'  restarted the clock {st.total["resync"]}   silence {st.total["silence"]}',
                     f'  filled in {st.total["interp"]}',
                 ]
+                if st.follow is not None:
+                    rows += [f'  follow {follow_text(st)}']
             else:
                 # at 80 columns the gain does not fit after the playing state
                 rows += [
@@ -1885,6 +1927,21 @@ def ui():
             if new == cur:
                 return self.say(f'{ACT["g"]}: gain at limit, {cur} dB', True)
             self.send(f'i2s gain {new}', kind='g')
+
+        def action_follow(self):
+            if self.st.gone:
+                return self.say(NO_BOARD, True)
+            if self.st.follow is None:
+                return self.say(
+                    f'{ACT["w"]}: this firmware does not follow the volume. Flash the current firmware.',
+                    True,
+                )
+            if not self.st.follow:  # off: volume and Woofer
+                self.send('i2s follow sub on', 'i2s follow on', kind='w')
+            elif self.st.subf:  # volume and Woofer: volume only
+                self.send('i2s follow sub off', kind='w')
+            else:  # volume only: off
+                self.send('i2s follow off', kind='w')
 
         def action_dac(self):
             if self.st.gone:

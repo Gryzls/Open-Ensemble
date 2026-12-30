@@ -207,6 +207,7 @@ void send_task(void *arg)
                     const uint8_t *y = (const uint8_t *)s_work, *z = (const uint8_t *)s_head;
                     hc = hdr_check(c ? z : y, p, c ? y : z, p, hdr, &hn);
                     ++*(hc < 0 ? &s_hdr_fail : hc ? &s_hdr_fix : &s_hdr_ok);
+                    if (hc >= 0) i2s_header(hdr); /* the bar's volume messages (volume follow) */
                 }
                 s_hdr_cyc += esp_cpu_get_cycle_count() - th, ++s_hdr_n;
             }

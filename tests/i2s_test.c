@@ -938,6 +938,81 @@ static void test_gain(void)
     set_out_gain(0);
 }
 
+/* A burst header pair with status word w (nibbles 7 to 10), as hdr_check passes it: a nibble's
+ * lower 2 bits from the lower carrier's symbols, its upper 2 from the upper's */
+static void hdr_word(uint8_t hdr[2][9], unsigned w)
+{
+    memset(hdr, 0, 18);
+    for (int k = 7; k <= 10; ++k) {
+        unsigned n = w >> 4 * (10 - k) & 15;
+        hdr[0][k >> 2] |= (n & 3) << (6 - 2 * (k & 3));
+        hdr[1][k >> 2] |= (n >> 2) << (6 - 2 * (k & 3));
+    }
+}
+
+/* the message w, sent `frames` times in a row */
+static void msg(unsigned w, int frames)
+{
+    uint8_t h[2][9];
+    hdr_word(h, w);
+    while (frames--) i2s_header(h);
+    hdr_word(h, 0x2040); /* another message between: the next one starts over */
+    i2s_header(h);
+}
+
+/* the output gain in dB, from its multiplier */
+static double gain_db(void) { return 20 * log10(s_gain / 32768.0); }
+
+static void test_follow(void)
+{
+    set_out_gain(0), i2s_vol_follow = i2s_sub_follow = true;
+    i2s_follow_feed(0x0a); /* sub feed */
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -20, gain_db());
+    msg(0x0ad6, 1); /* -42: one frame only */
+    TEST_ASSERT_EQUAL_INT_MESSAGE(-80, i2s_vol_v, "a message in one frame counted");
+    msg(0x0ad6, 4);
+    TEST_ASSERT_EQUAL_INT(-42, i2s_vol_v);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -10.5, gain_db());
+    TEST_ASSERT_TRUE(i2s_vol_dirty);
+    msg(0x0aa8, 4); /* -88, below volume 10: the bar scales, held at -20 dB */
+    TEST_ASSERT_EQUAL_INT(-80, i2s_vol_v);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -20, gain_db());
+    msg(0x0aff, 4); /* -1, volume 100 */
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -0.25, gain_db());
+    set_out_gain(6); /* never above 0 dB while followed */
+    TEST_ASSERT_EQUAL_INT_MESSAGE(32768, s_gain, "a followed output above 0 dB");
+    set_out_gain(0);
+    /* the sub gone: its 0a stops, the rears' 0b goes on (another level) and is not followed */
+    msg(0x0ad6, 4), msg(0x0bf0, 4);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(-42, i2s_vol_v, "the rears' volume followed on the sub feed");
+    /* the Woofer level, 4 x dB: +6 dB; outside the menu's range: not a level */
+    msg(0x1218, 4);
+    TEST_ASSERT_EQUAL_INT(24, i2s_sub_q);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -4.5, gain_db());
+    msg(0x127f, 4);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(24, i2s_sub_q, "a Woofer value out of range taken");
+    i2s_sub_follow = false, apply_gain(); /* i2s follow sub off: the volume only */
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -10.5, gain_db());
+    i2s_sub_follow = true;
+    /* a rear feed: its 0b, not the sub's 0a or the Woofer level */
+    i2s_follow_feed(0x0b);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -10.5, gain_db());
+    msg(0x0bce, 4); /* -50 */
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -12.5, gain_db());
+    msg(0x0aff, 4), msg(0x1200, 4);
+    TEST_ASSERT_EQUAL_INT(-50, i2s_vol_v);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(24, i2s_sub_q, "the Woofer level followed on a rear feed");
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, -12.5, gain_db());
+    /* the centre (none) and follow off: i2s gain alone, +12 dB as before */
+    i2s_follow_feed(0), set_out_gain(12);
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 12, gain_db());
+    msg(0x0bff, 4);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(-50, i2s_vol_v, "a volume followed on the centre feed");
+    i2s_follow_feed(0x0a), i2s_vol_follow = false, apply_gain();
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 12, gain_db());
+    i2s_vol_follow = true, i2s_follow_feed(0), set_out_gain(0);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -962,5 +1037,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_stall);
     RUN_TEST(test_mute_anchor);
     RUN_TEST(test_gain);
+    RUN_TEST(test_follow);
     return UNITY_END();
 }

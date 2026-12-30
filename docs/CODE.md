@@ -151,7 +151,7 @@ Of a lost frame the L0 samples 4i come again in the next burst's padding copy. A
 
 Code: `i2s_push`, `put` in `i2s_out.c`.
 
-`i2s_push` places each frame in the playout ring by its burst time: the anchor margin `LAT_US` (6.0 ms after the first symbol) plus `i2s target` - 1 frames. A push past its hand-off is patched into the queued DMA buffers up to 2 buffers late (`patched`), later it counts `late`. The timeline re-anchors (`resync`) on a push 2 or more frames late, the third late in a row, or a frame past the ring. A PI loop on the mean playout delay trims the I2S clock to the bar's. The ring has one producer (the send task) and one consumer (the DMA callback); `put` copies the frame outside its critical section and publishes the tag after the copy. The output gain (`i2s gain`) scales each sample as it is written into a DMA buffer (`gain` in `play`, `patch_in` and `restore`), so the ring keeps the decoded samples and every source and patch passes it once: one multiplier in 1/32768 steps, computed when the gain is set, then a multiply per sample, rounded and saturated to 16 bits, bypassed at 0 dB.
+`i2s_push` places each frame in the playout ring by its burst time: the anchor margin `LAT_US` (6.0 ms after the first symbol) plus `i2s target` - 1 frames. A push past its hand-off is patched into the queued DMA buffers up to 2 buffers late (`patched`), later it counts `late`. The timeline re-anchors (`resync`) on a push 2 or more frames late, the third late in a row, or a frame past the ring. A PI loop on the mean playout delay trims the I2S clock to the bar's. The ring has one producer (the send task) and one consumer (the DMA callback); `put` copies the frame outside its critical section and publishes the tag after the copy. The output gain (`i2s gain`) scales each sample as it is written into a DMA buffer (`gain` in `play`, `patch_in` and `restore`), so the ring keeps the decoded samples and every source and patch passes it once: one multiplier in 1/32768 steps, computed when the gain is set, then a multiply per sample, rounded and saturated to 16 bits, bypassed at 0 dB. The volume follow sets the same multiplier: `i2s_header` reads the status word of each verified header (pipeline.c), takes a message once two frames in a row carry it, and only the type of the feed (`i2s_follow_feed`, from `feed_use`: 0a for the sub, 0b for the rears, none for the centre).
 
 ## 3. Tasks and priorities
 
@@ -235,6 +235,9 @@ User commands:
 | `i2s src l0\|l1\|mix\|stereo` | output 0 (the feed's stream), output 1 (L1), both summed, or left/right |
 | `i2s target [<frames>]` | playout delay in frames (default 1) |
 | `i2s gain <dB>` | output gain on both channels, -40 to +12 dB (0, unity, by default), stored by `store` |
+| `i2s follow on\|off` | volume follow (on by default): on the sub and rear feeds, the bar's volume messages (sub 0a, rears 0b, value / 4 dB, held at -20 dB at and below volume 10) are added to `i2s gain`, the total capped at 0 dB; stored by `store`, the last value also in an audio gap |
+| `i2s follow sub on\|off` | the bar's Woofer level (message 12) added too, sub feed only (on by default), stored by `store` |
+| `i2s vol <v>`, `i2s sub <q>` | test: as if the bar sent volume value v or Woofer level q (quarter dB) |
 | `hq on\|off` | full-layer mode on the I2S output (16 bits, two frames later; the PCM records are unchanged), off at boot unless stored by `store` |
 | `stats`, `i2s` | one status line each |
 | `restart`, `download` | software restart / restart into ROM download mode |

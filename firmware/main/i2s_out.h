@@ -29,3 +29,12 @@ void i2s_pad(uint64_t t_us,
 unsigned i2s_need(void);     /* channels the source plays (pcm_decode's need): bit 0 L0, 1 L1 */
 uint32_t i2s_audio_us(void); /* when the last frame with audio went into the ring (us) */
 extern int i2s_gain_db;      /* output gain, dB, -40..12 (i2s gain; 0: unity) */
+extern bool i2s_vol_follow;  /* follow the bar's volume messages (i2s follow on|off) */
+extern bool i2s_sub_follow;  /* and its Woofer level, sub feed (i2s follow sub on|off) */
+extern int i2s_vol_v;        /* the last volume value, quarter dB (-80 to 0) */
+extern int i2s_sub_q;        /* the last Woofer level, quarter dB (-48 to 24) */
+extern volatile bool i2s_vol_dirty;  /* i2s_vol_v or i2s_sub_q not yet written to NVS */
+void i2s_vol_set(int v);             /* a volume value (quarter dB, held to -80..0) */
+void i2s_sub_set(int q);             /* a Woofer level (quarter dB, held to -48..24) */
+void i2s_follow_feed(unsigned type); /* the message type the feed follows: 0x0a, 0x0b, 0 none */
+void i2s_header(uint8_t hdr[2][9]);  /* a verified burst header: the volume messages */

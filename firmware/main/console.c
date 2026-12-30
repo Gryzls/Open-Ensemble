@@ -36,6 +36,9 @@ static void feed_use(int i)
 {
     s_feed = i, pcm_stream = feed_map[i].stream, s_car = feed_map[i].car == 3 ? 4 : feed_map[i].car;
     s_cf = pcm_stream >= PCM_U0, s_cf_sw = 0;
+    /* the volume messages it follows: the sub's (0a), the rears' (0b); none for the centre, which
+     * plays from the bar itself (open: whether its audio follows the volume) */
+    i2s_follow_feed(feed_map[i].chan == 3 ? 0x0a : pcm_stream == PCM_L1 ? 0 : 0x0b);
 }
 
 /* the stored feed; none stored: the default feed (centre), unless a `chan` is stored (a board set

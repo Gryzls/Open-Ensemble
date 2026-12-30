@@ -200,11 +200,70 @@ static int64_t next_frame(void)
 
 int i2s_gain_db;               /* output gain, dB (i2s gain), stored by `store` */
 static int32_t s_gain = 32768; /* its multiplier, x 32768 (32768: unity, bypassed) */
+
+/* Volume follow (i2s follow on|off, stored by `store`). Measured on an HW-Q990F and an HW-Q995H:
+ * up to volume 10 the bar scales the audio of the rear and sub streams itself; above it the audio
+ * stays at that level and the bar sends the volume in the burst header's status word (nibbles 7 to
+ * 10: a type and a signed value), each message for 4 frames. Type 0a is the subwoofer's volume, 0b
+ * the rears', in quarter dB: -80 at volume 10, -88 below it, -38 at 25, -1 at 100. Type 12 is the
+ * Woofer level from the remote, 4 x dB (the menu runs -12 to +6 dB), not in the audio either.
+ * The followed gain is value / 4 dB, held at -20 dB at and below volume 10 (the bar scales there),
+ * plus the Woofer level on the sub feed (i2s follow sub on|off), and the total with i2s gain is
+ * capped at 0 dB: the sub feed's loudest parts come to 1.5 dB under full scale (measured, a film on
+ * an HW-Q990F), so a followed output only turns down. Each feed follows its own type
+ * (i2s_follow_feed): with the bar's sub gone its 0a and 12 stop, the rears' 0b goes on. */
+#define VOL_LOW (-80) /* the value at volume 10: the lowest followed */
+bool i2s_vol_follow = true, i2s_sub_follow = true;
+int i2s_vol_v = VOL_LOW;     /* the last volume value, quarter dB (VOL_LOW to 0) */
+int i2s_sub_q;               /* the last Woofer level, quarter dB (-48 to 24) */
+volatile bool i2s_vol_dirty; /* i2s_vol_v or i2s_sub_q changed since last written to NVS */
+static unsigned s_vol_type;  /* the type the feed follows: 0x0a, 0x0b, 0 none */
+static void apply_gain(void)
+{
+    double db = i2s_gain_db;
+    if (i2s_vol_follow && s_vol_type) {
+        db += i2s_vol_v / 4.0 + (s_vol_type == 0x0a && i2s_sub_follow ? i2s_sub_q / 4.0 : 0);
+        if (db > 0) db = 0;
+    }
+    s_gain = (int32_t)lround(32768 * pow(10, db / 20.0));
+}
 static bool set_out_gain(int db)
 {
     if (db < -40 || db > 12) return false;
-    i2s_gain_db = db, s_gain = (int32_t)lround(32768 * pow(10, db / 20.0));
+    i2s_gain_db = db, apply_gain();
     return true;
+}
+void i2s_follow_feed(unsigned type) { s_vol_type = type, apply_gain(); }
+void i2s_vol_set(int v)
+{
+    v = v < VOL_LOW ? VOL_LOW : v > 0 ? 0 : v;
+    if (v != i2s_vol_v) i2s_vol_v = v, i2s_vol_dirty = true, apply_gain();
+}
+void i2s_sub_set(int q)
+{
+    q = q < -48 ? -48 : q > 24 ? 24 : q;
+    if (q != i2s_sub_q) i2s_sub_q = q, i2s_vol_dirty = true, apply_gain();
+}
+
+/* A verified burst header (pipeline.c): the status word from the lower (hdr[0]) and upper (hdr[1])
+ * carrier's symbols, a nibble each 2 bits upper, 2 lower. A message counts once two frames in a
+ * row carry it; a Woofer value outside the menu's range is not a level */
+void i2s_header(uint8_t hdr[2][9])
+{
+    static uint16_t last;
+    unsigned w = 0;
+    for (int k = 7; k <= 10; ++k) {
+        unsigned lo = hdr[0][k >> 2] >> (6 - 2 * (k & 3)) & 3,
+                 up = hdr[1][k >> 2] >> (6 - 2 * (k & 3)) & 3;
+        w = w << 4 | up << 2 | lo;
+    }
+    unsigned type = w >> 8;
+    int v = (int8_t)(w & 0xff);
+    if (w == last && s_vol_type) {
+        if (type == s_vol_type) i2s_vol_set(v);
+        else if (type == 0x12 && s_vol_type == 0x0a && v >= -48 && v <= 24) i2s_sub_set(v);
+    }
+    last = (uint16_t)w;
 }
 
 /* One sample through the output gain, rounded and saturated to 16 bits: every write into a DMA
@@ -751,19 +810,28 @@ bool i2s_command(const char *line)
         say("# I2S count n=%llu us=%lld hq=%u\n", n, t, pcm_hq);
         return true;
     } else if (sscanf(line, "i2s gain %d", &v) == 1 && set_out_gain(v)) {
+    } else if (!strcmp(line, "i2s follow sub on") || !strcmp(line, "i2s follow sub off")) {
+        i2s_sub_follow = line[16] == 'n', apply_gain();
+    } else if (!strcmp(line, "i2s follow on") || !strcmp(line, "i2s follow off")) {
+        i2s_vol_follow = line[12] == 'n', apply_gain();
+    } else if (sscanf(line, "i2s vol %d", &v) == 1) { /* test: as if the bar sent value v */
+        i2s_vol_set(v);
+    } else if (sscanf(line, "i2s sub %d", &v) == 1) { /* test: as if the bar sent Woofer level v */
+        i2s_sub_set(v);
     } else if (strcmp(line, "i2s") && strcmp(line, "i2s target")) {
         say("# ERR %s\n", line);
         return true;
     }
     say("# OK i2s=%u src=%s cap=%u target=%u auto=%u trim=%d mclk=%u err=%d frames=%u conceal=%u silence=%u "
         "under=%u late=%u resync=%u outl=%u patched=%u restore=%u restored=%u restored_partial=%u interp=%u hq=%u "
-        "hqdue=%u hq2=%u hq3=%u hqlate=%u gain=%d pins=%u,%u,%u\n",
+        "hqdue=%u hq2=%u hq3=%u hqlate=%u gain=%d pins=%u,%u,%u follow=%u subf=%u vol=%d woofer=%d "
+        "followed=%x\n",
         s_on, src[s_src], s_cap, s_target, s_auto, s_trim, (unsigned)s_mclk, s_err,
         (unsigned)s_frames, (unsigned)s_conceal, (unsigned)s_silence, (unsigned)s_under,
         (unsigned)s_late, (unsigned)s_resync, (unsigned)s_outl, (unsigned)s_patched, s_restore,
         (unsigned)s_restored, (unsigned)s_rpart, (unsigned)s_interp, pcm_hq, (unsigned)s_hqdue,
         (unsigned)s_hq2, (unsigned)s_hq3, (unsigned)s_hqlate, i2s_gain_db, BCLK_GPIO, WS_GPIO,
-        DOUT_GPIO);
+        DOUT_GPIO, i2s_vol_follow, i2s_sub_follow, i2s_vol_v, i2s_sub_q, s_vol_type);
     return true;
 }
 #endif

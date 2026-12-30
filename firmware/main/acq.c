@@ -781,12 +781,32 @@ static void store(store_t *st)
         if (!r) r = nvs_set_u8(h, "chan", s_chan);
         if (!r) r = nvs_set_u8(h, "hq", pcm_hq);
         if (!r) r = nvs_set_u8(h, "i2s_gain", (uint8_t)i2s_gain_db);
+        if (!r) r = nvs_set_u8(h, "vol_follow", i2s_vol_follow);
+        if (!r) r = nvs_set_u8(h, "sub_follow", i2s_sub_follow);
+        if (!r) r = nvs_set_u8(h, "vol_v", (uint8_t)(int8_t)i2s_vol_v);
+        if (!r) r = nvs_set_u8(h, "sub_q", (uint8_t)(int8_t)i2s_sub_q);
+        if (!r) i2s_vol_dirty = false;
         if (!r) r = nvs_commit(h);
         nvs_close(h);
     }
     if (r) note("# ERR store %d\n", r);
 }
 static void save(void) { store(&s_st); }
+/* The followed volume (i2s_out.c) to NVS, so a restart plays at the bar's volume before its next
+ * message; like a pair, only in a gap without audio */
+static void save_vol(void)
+{
+    nvs_handle_t h;
+    esp_err_t r = nvs_open("Open-Ensemble", NVS_READWRITE, &h);
+    if (!r) {
+        r = nvs_set_u8(h, "vol_v", (uint8_t)(int8_t)i2s_vol_v);
+        if (!r) r = nvs_set_u8(h, "sub_q", (uint8_t)(int8_t)i2s_sub_q);
+        if (!r) r = nvs_commit(h);
+        nvs_close(h);
+    }
+    if (r) note("# ERR store vol %d\n", r);
+    else i2s_vol_dirty = false;
+}
 static store_t s_pend; /* a verified pair to store when playout is next interrupted */
 static bool s_pend_on;
 static void save_pending(void)
@@ -1059,6 +1079,9 @@ static void lock_loop(unsigned gen)
             else if (s_pend_on && NOW() - t_aud >= 100000 &&
                      (uint32_t)NOW() - i2s_audio_us() >= 100000)
                 save_pending();
+            else if (i2s_vol_dirty && NOW() - t_aud >= 100000 &&
+                     (uint32_t)NOW() - i2s_audio_us() >= 100000)
+                save_vol();
             if (hop) hop_track(&e);
             else if (e.audio) s_solo10 = (uint32_t)(e.t_us * 10), s_solo_ms = NOW() / 1000;
             if (!s_hop_on || NOW() < next) continue;
@@ -1235,6 +1258,11 @@ void acq_init(void)
             char c[16];
             snprintf(c, sizeof(c), "i2s gain %d", (int8_t)t), i2s_command(c);
         }
+        if (!nvs_get_u8(h, "vol_follow", &t)) i2s_vol_follow = t;
+        if (!nvs_get_u8(h, "sub_follow", &t)) i2s_sub_follow = t;
+        if (!nvs_get_u8(h, "vol_v", &t)) i2s_vol_set((int8_t)t);
+        if (!nvs_get_u8(h, "sub_q", &t)) i2s_sub_set((int8_t)t);
+        i2s_vol_dirty = false;
         nvs_close(h);
     }
     s_nvs = rb == ESP_ERR_NVS_NOT_FOUND       ? 1

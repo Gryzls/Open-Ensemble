@@ -158,6 +158,11 @@ unsigned rx_agc_t = 54;
 bool i2s_command(const char *line) { return true; }
 bool pcm_hq;     /* pcm.c: the full-layer mode, stored with the pair */
 int i2s_gain_db; /* i2s_out.c: the output gain, stored with the pair */
+bool i2s_vol_follow = true, i2s_sub_follow = true; /* i2s_out.c: volume follow, stored with it */
+int i2s_vol_v = -80, i2s_sub_q;
+volatile bool i2s_vol_dirty;
+void i2s_vol_set(int v) { i2s_vol_v = v; }
+void i2s_sub_set(int q) { i2s_sub_q = q; }
 
 #include "../firmware/main/acq_rules.c"
 #include "../firmware/main/acq.c"

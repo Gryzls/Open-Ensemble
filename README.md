@@ -36,7 +36,7 @@ The hardware used is a Seeed Studio XIAO ESP32-C5 and an I2S DAC. The ESP32-C5 r
 
 ## Use case 1: An extra speaker in the kitchen/living room
 
-Put a receiver and a speaker in the kitchen. It plays what the TV plays, in sync, at the soundbar's volume.
+Put a receiver and a speaker in the kitchen. It plays what the TV plays, in sync, at the level the soundbar sends.
 
 By default the board plays the **centre channel** (`centre`): dialogue and most of the mix, full range, mono. No speaker of the Q990F set plays this stream; the centre driver sits in the soundbar itself, and the soundbar sends the channel over the air with the others. That makes it a good fit for a single extra speaker.
 

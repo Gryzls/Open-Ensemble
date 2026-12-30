@@ -275,16 +275,122 @@ static inline int16_t gain(int x)
     return y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)y;
 }
 
+/* Subsonic filter (i2s hpf <Hz>, 0 off and the default, stored by `store`): a 4th-order Butterworth
+ * high-pass,
+ * two biquads in fixed point (coefficients Q30, states x 256, error feedback; the C5 has no FPU),
+ * before the output gain. It takes out the content below the subwoofer's range (film LFE carries
+ * much of it), which moves the cone and the port's air most for the least sound: at high levels a
+ * ported subwoofer roars there (heard: a DALI SUB E-12 F, port at 36 Hz, flapped on film LFE under
+ * about 25 Hz). For a subwoofer feed; off by default, as the board plays full-range feeds too. The
+ * DMA buffers can be rewritten after they were filled (patch_in, restore): the input of the last
+ * two is kept (s_raw) with the filter state at each one's start (s_snap), and a rewrite runs the
+ * filter over both again (refilter), so the state stays whole. */
+typedef struct {
+    int32_t x1, x2, y1, y2;
+    int64_t e;
+} bq_t;
+typedef struct {
+    bq_t s[2][3]; /* [channel][stage]: the high-pass's two, then the room EQ */
+} hpf_t;
+int i2s_hpf_hz;
+static int32_t s_hc[3][5]; /* per stage: b0 b1 b2 a1 a2, Q30 */
+static bool s_hon, s_pon;
+/* Room EQ (i2s peq <Hz> <dB> <Q x 10>, i2s peq off; stored by `store`): one peaking biquad after
+ * the high-pass, to take down a room mode at the seat (a boom that rings on after the note; found
+ * by ear with test tones, for example 44 Hz, -6 dB, Q 6). Off (0 dB) by default */
+int i2s_peq_hz = 42, i2s_peq_db, i2s_peq_q10 = 40;
+static hpf_t s_hs, s_snap[2];
+static int16_t s_rawb[2][DMA_FRAMES * 2], *s_raw[2] = {s_rawb[0], s_rawb[1]};
+static void hpf_set(int hz)
+{
+    int32_t c[2][5] = {{0}};
+    if (hz > 0) {
+        static const double q[2] = {0.54119610, 1.30656296};
+        double w = 2 * M_PI * hz / RATE, cw = cos(w), sw = sin(w);
+        for (int k = 0; k < 2; ++k) {
+            double al = sw / (2 * q[k]), a0 = 1 + al, f = (double)(1 << 30) / a0;
+            c[k][0] = (int32_t)lround((1 + cw) / 2 * f), c[k][1] = (int32_t)lround(-(1 + cw) * f),
+            c[k][2] = c[k][0], c[k][3] = (int32_t)lround(-2 * cw * f),
+            c[k][4] = (int32_t)lround((1 - al) * f);
+        }
+    }
+    LOCK();
+    memcpy(s_hc, c, sizeof(c)), s_hon = hz > 0, i2s_hpf_hz = hz;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int k = 0; k < 2; ++k)
+            memset(&s_hs.s[ch][k], 0, sizeof(bq_t)), memset(&s_snap[0].s[ch][k], 0, sizeof(bq_t)),
+                memset(&s_snap[1].s[ch][k], 0, sizeof(bq_t));
+    UNLOCK();
+}
+static bool peq_set(int hz, int db, int q10)
+{
+    if (hz < 20 || hz > 200 || db < -15 || db > 6 || q10 < 5 || q10 > 100) return false;
+    int32_t c[5] = {0};
+    if (db) {
+        double A = pow(10, db / 40.0), w = 2 * M_PI * hz / RATE, cw = cos(w),
+               al = sin(w) / (2 * q10 / 10.0), f = (double)(1 << 30) / (1 + al / A);
+        c[0] = (int32_t)lround((1 + al * A) * f), c[1] = (int32_t)lround(-2 * cw * f),
+        c[2] = (int32_t)lround((1 - al * A) * f), c[3] = c[1],
+        c[4] = (int32_t)lround((1 - al / A) * f);
+    }
+    LOCK();
+    memcpy(s_hc[2], c, sizeof(c)), s_pon = db != 0;
+    i2s_peq_hz = hz, i2s_peq_db = db, i2s_peq_q10 = q10;
+    for (int ch = 0; ch < 2; ++ch)
+        memset(&s_hs.s[ch][2], 0, sizeof(bq_t)), memset(&s_snap[0].s[ch][2], 0, sizeof(bq_t)),
+            memset(&s_snap[1].s[ch][2], 0, sizeof(bq_t));
+    UNLOCK();
+    return true;
+}
+static inline int32_t bq(bq_t *z, const int32_t *c, int32_t x)
+{
+    int64_t a = (int64_t)c[0] * x + (int64_t)c[1] * z->x1 + (int64_t)c[2] * z->x2 -
+                (int64_t)c[3] * z->y1 - (int64_t)c[4] * z->y2 + z->e;
+    int32_t y = (int32_t)(a >> 30);
+    z->e = a - (int64_t)y * (1LL << 30), z->x2 = z->x1, z->x1 = x, z->y2 = z->y1, z->y1 = y;
+    return y;
+}
+static inline int hpf(hpf_t *h, int ch, int x)
+{
+    if (!s_hon && !s_pon) return x;
+    int32_t y = x * 256;
+    if (s_hon) y = bq(&h->s[ch][1], s_hc[1], bq(&h->s[ch][0], s_hc[0], y));
+    if (s_pon) y = bq(&h->s[ch][2], s_hc[2], y);
+    return (y + 128) >> 8;
+}
+/* one output sample pair from the raw pair r (s_ch 1: both the same, filtered once) */
+static inline void out2(hpf_t *h, int16_t *o, const int16_t *r)
+{
+    int a = hpf(h, 0, r[0]);
+    o[0] = gain(a), o[1] = s_ch == 1 ? o[0] : gain(hpf(h, 1, r[1]));
+}
+/* the queued DMA buffers again from their kept input (after a rewrite of it) */
+static void refilter(void)
+{
+    if (!s_buf[0]) return;
+    int b = s_buf[1] ? 1 : 0;
+    hpf_t h = s_snap[b];
+    for (; b >= 0; --b) {
+        s_snap[b] = h;
+        for (unsigned i = 0; i < DMA_FRAMES; ++i) out2(&h, s_buf[b] + 2 * i, s_raw[b] + 2 * i);
+    }
+    s_hs = h;
+}
+
 /* n stereo samples into o (DMA callback) */
 static void play(int16_t *o, unsigned n)
 {
     s_buf[1] = s_buf[0], s_buf[0] = n == DMA_FRAMES ? o : NULL;
+    int16_t *r = s_raw[1];
+    s_raw[1] = s_raw[0], s_raw[0] = r, s_snap[1] = s_snap[0], s_snap[0] = s_hs;
     s_a2d_t = -1;
     for (unsigned i = 0; i < n; ++i, o += 2) {
         int64_t bt = s_pos ? -1 : next_frame();
         if (bt >= 0) s_a2d_t = bt, s_a2d_i = i;
         const int16_t *p = s_cur ? s_cur + s_pos * s_ch : NULL;
-        o[0] = p ? gain(p[0]) : 0, o[1] = p ? gain(p[s_ch - 1]) : 0;
+        int16_t w[2] = {p ? p[0] : 0, p ? p[s_ch - 1] : 0};
+        if (i < DMA_FRAMES) r[2 * i] = w[0], r[2 * i + 1] = w[1];
+        out2(&s_hs, o, w);
         if (++s_pos == 192) s_pos = 0, ++s_rd;
     }
 }
@@ -403,9 +509,10 @@ static bool patch_ok(int64_t now)
 static void patch_in(const int16_t *p)
 {
     for (unsigned j = 0; j < s_pos; ++j) {
-        int16_t *o = s_buf[(s_pos - 1 - j) / DMA_FRAMES] + 2 * (j % DMA_FRAMES);
-        o[0] = p ? gain(p[j * s_ch]) : 0, o[1] = p ? gain(p[j * s_ch + s_ch - 1]) : 0;
+        int16_t *o = s_raw[(s_pos - 1 - j) / DMA_FRAMES] + 2 * (j % DMA_FRAMES);
+        o[0] = p ? p[j * s_ch] : 0, o[1] = p ? p[j * s_ch + s_ch - 1] : 0;
     }
+    refilter();
     s_conceal -= s_cur != NULL, s_under -= s_ucnt, s_silence += !p;
     s_cur = s_prev = p, s_blind = 0, ++s_patched;
 }
@@ -611,10 +718,11 @@ static void restore(int64_t now, int64_t t, const pcm_out_t *f)
         int16_t v = (int16_t)((x0 * (4 - q) + x1 * q + 2) >> 2);
         if (p >= 0) d[j] = v, ++w;
         else if (b < 2 && ok[b]) {
-            int16_t *o = s_buf[b] + 2 * (p + DMA_FRAMES * (b + 1));
-            o[0] = o[1] = gain(v), ++w;
+            int16_t *o = s_raw[b] + 2 * (p + DMA_FRAMES * (b + 1));
+            o[0] = o[1] = v, ++w;
         }
     }
+    if (w && (ok[0] || ok[1])) refilter();
     if (w == 192) s_conceal -= s_cmask >> sl & 1, ++s_restored;
     else s_rpart += w > 0;
     s_tag[sl] = k << 1, s_cmask &= ~(1u << sl), s_hx[sl][0] = s_hx[sl][1] = 0xff, s_bt[sl] = -1;
@@ -728,6 +836,8 @@ void i2s_pad(uint64_t t_us, const pcm_out_t *f)
  * failed. */
 int i2s_init(void)
 {
+    hpf_set(i2s_hpf_hz);
+    if (!peq_set(i2s_peq_hz, i2s_peq_db, i2s_peq_q10)) peq_set(42, 0, 40);
     s_ring = heap_caps_malloc(RING_BYTES, MALLOC_CAP_RTCRAM);
     if (!s_ring) s_ring = heap_caps_malloc(RING_BYTES, MALLOC_CAP_INTERNAL);
     if (!s_ring) return ESP_ERR_NO_MEM;
@@ -762,7 +872,7 @@ bool i2s_command(const char *line)
 {
     static const char *const src[4] = {"l0", "l1", "mix", "stereo"};
     char w[8];
-    int v;
+    int v, pd, pq;
     if (strncmp(line, "i2s", 3) || (line[3] && line[3] != ' ')) return false;
     if (!strcmp(line, "i2s on")) {
         esp_err_t e = s_tx ? ESP_OK : i2s_init();
@@ -816,6 +926,11 @@ bool i2s_command(const char *line)
         i2s_vol_follow = line[12] == 'n', apply_gain();
     } else if (sscanf(line, "i2s vol %d", &v) == 1) { /* test: as if the bar sent value v */
         i2s_vol_set(v);
+    } else if (sscanf(line, "i2s hpf %d", &v) == 1 && (v == 0 || (v >= 10 && v <= 60))) {
+        hpf_set(v);
+    } else if (!strcmp(line, "i2s peq off")) {
+        peq_set(i2s_peq_hz, 0, i2s_peq_q10);
+    } else if (sscanf(line, "i2s peq %d %d %d", &v, &pd, &pq) == 3 && peq_set(v, pd, pq)) {
     } else if (sscanf(line, "i2s sub %d", &v) == 1) { /* test: as if the bar sent Woofer level v */
         i2s_sub_set(v);
     } else if (strcmp(line, "i2s") && strcmp(line, "i2s target")) {
@@ -825,13 +940,14 @@ bool i2s_command(const char *line)
     say("# OK i2s=%u src=%s cap=%u target=%u auto=%u trim=%d mclk=%u err=%d frames=%u conceal=%u silence=%u "
         "under=%u late=%u resync=%u outl=%u patched=%u restore=%u restored=%u restored_partial=%u interp=%u hq=%u "
         "hqdue=%u hq2=%u hq3=%u hqlate=%u gain=%d pins=%u,%u,%u follow=%u subf=%u vol=%d woofer=%d "
-        "followed=%x\n",
+        "followed=%x hpf=%d peq=%d,%d,%d\n",
         s_on, src[s_src], s_cap, s_target, s_auto, s_trim, (unsigned)s_mclk, s_err,
         (unsigned)s_frames, (unsigned)s_conceal, (unsigned)s_silence, (unsigned)s_under,
         (unsigned)s_late, (unsigned)s_resync, (unsigned)s_outl, (unsigned)s_patched, s_restore,
         (unsigned)s_restored, (unsigned)s_rpart, (unsigned)s_interp, pcm_hq, (unsigned)s_hqdue,
         (unsigned)s_hq2, (unsigned)s_hq3, (unsigned)s_hqlate, i2s_gain_db, BCLK_GPIO, WS_GPIO,
-        DOUT_GPIO, i2s_vol_follow, i2s_sub_follow, i2s_vol_v, i2s_sub_q, s_vol_type);
+        DOUT_GPIO, i2s_vol_follow, i2s_sub_follow, i2s_vol_v, i2s_sub_q, s_vol_type, i2s_hpf_hz,
+        i2s_peq_hz, i2s_peq_db, i2s_peq_q10);
     return true;
 }
 #endif

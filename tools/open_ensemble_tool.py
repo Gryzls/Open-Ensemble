@@ -6,8 +6,10 @@ One screen: the feed this board plays, the bar it follows with a one-line link v
 reception per channel, the board's DAC and playback on this PC with its level and spectrum. Find bar (f), Store (s),
 Forget bar (c) and Play on PC (p) are buttons that show their state; a, i, h, + -, v, t, r, d, ? and q are in the
 footer (h: output mode, 12-bit low latency or 16-bit with full layers two frames later, `hq on|off`; + or = or ] and
-- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12). w (not in the footer): follow the bar's volume
-and Woofer level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`. Store keeps them all.
+- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12). Not in the footer: w, follow the bar's
+volume and Woofer level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`; l, the subsonic
+filter (low cut) through off, 20, 25, 28, 30 and 35 Hz, `i2s hpf <Hz>`; e, the room EQ's depth at its frequency
+through off, -3, -6, -9 and -12 dB, `i2s peq <Hz> <dB> <Q x 10>`. Store keeps them all.
 
 At connect it sends `records off` and `start` (status reports on, no packets), then polls `stats`, `chan` and `i2s`
 every 5 s. Without --port it picks the ESP32-C5 USB serial port (303a:1001), asks if there are several, and waits
@@ -175,6 +177,8 @@ class State:
     vol: int = None  # the bar's last volume and Woofer level, quarter dB (vol=, woofer=)
     woofer: int = None
     followed: int = 0  # the message type the feed follows: 0x0a sub, 0x0b rears, 0 none (followed=)
+    hpf: int = None  # the subsonic filter's corner, Hz (0 off), from `# OK i2s=` (hpf=; older firmware: none)
+    peq: tuple = None  # the room EQ: Hz, dB (0 off), Q x 10, from `# OK i2s=` (peq=)
     gone: bool = False  # no board on the port
     event: str = ''  # the last event in plain words
     # fmt: off
@@ -412,6 +416,8 @@ def parse(st, line, now):
         st.vol = int(f['vol']) if 'vol' in f else st.vol
         st.woofer = int(f['woofer']) if 'woofer' in f else st.woofer
         st.followed = int(f['followed'], 16) if 'followed' in f else st.followed
+        st.hpf = int(f['hpf']) if 'hpf' in f else st.hpf
+        st.peq = tuple(int(v) for v in f['peq'].split(',')) if 'peq' in f else st.peq
         st.fps = st.fps if st.i2s else None
     elif tag == 'OK' and 'dump' in f:
         st.dump = f['dump'] == '1'
@@ -526,6 +532,7 @@ class SimPort:
         self.hq, self.hqc = int(scenario == 'hq'), [0, 0, 0]  # hqdue, hq2, hq3
         self.gain = 0
         self.follow, self.subf = True, True
+        self.hpf, self.peq = 0, (42, 0, 40)
         self.boot()
 
     def boot(self):
@@ -574,7 +581,8 @@ class SimPort:
             f'# OK i2s={int(self.i2s)} src={"l1" if self.chan == "bass" else "l0"} cap=8 target=1 auto=1 trim=12 '
             f'mclk=10874880 err=3 frames={self.frames} conceal={self.conceal} silence=0 under=0 late=0 '
             f'resync=1 outl=0 patched=0 gain={self.gain} pins=4,5,6 follow={int(self.follow)} subf={int(self.subf)} '
-            f'vol=-60 woofer=0 followed={"a" if self.chan == "bass" else "b"}'
+            f'vol=-60 woofer=0 followed={"a" if self.chan == "bass" else "b"} '
+            f'hpf={self.hpf} peq={",".join(map(str, self.peq))}'
         )
 
     def group(self, chan):
@@ -646,6 +654,17 @@ class SimPort:
                 self.i2s_line()
             elif c in ('i2s follow sub on', 'i2s follow sub off'):
                 self.subf = c.endswith('on')
+                self.i2s_line()
+            elif c.startswith('i2s hpf ') and c[8:].isdigit():
+                self.hpf = int(c[8:])
+                self.i2s_line()
+            elif c == 'i2s peq off' or c.startswith('i2s peq '):
+                v = (
+                    (self.peq[0], 0, self.peq[2])
+                    if c == 'i2s peq off'
+                    else tuple(map(int, c.split()[2:5]))
+                )
+                self.peq = v
                 self.i2s_line()
             elif c in ('i2s follow on', 'i2s follow off'):
                 self.follow = c.endswith('on')
@@ -938,6 +957,8 @@ ACT = {
     'h': 'h Output mode',
     'g': '+/- DAC gain',
     'w': 'w Follow volume',
+    'l': 'l Low cut',
+    'e': 'e Room EQ',
     'v': 'v Spectrum',
     't': 't Theme',
     'r': 'r Restart',
@@ -954,6 +975,8 @@ EXPECT = {
     'h': ('# OK hq=',),
     'g': ('i2s=',),
     'w': ('i2s=',),
+    'l': ('i2s=',),
+    'e': ('i2s=',),
     'feed': ('feed=', ' acq '),
 }  # the reply that completes each action
 STATE_SAY = {
@@ -1133,6 +1156,20 @@ def ui():
                 'Follow',
                 show=False,  # the footer is full at 80 columns
                 tooltip="follow the bar's volume and Woofer, the volume only, or off",
+            ),
+            Binding(
+                'l,L',
+                'hpf',
+                'Low cut',
+                show=False,  # the footer is full at 80 columns
+                tooltip='subsonic filter: off, 20, 25, 28, 30, 35 Hz',
+            ),
+            Binding(
+                'e,E',
+                'peq',
+                'Room EQ',
+                show=False,
+                tooltip='room EQ depth: off, -3, -6, -9, -12 dB',
             ),
             Binding('v,V', 'spectrum', 'Spectrum'),
             Binding('t,T', 'theme', 'Theme'),
@@ -1376,6 +1413,8 @@ def ui():
                 'i': f'board DAC {"on" if st.i2s else "off"}',
                 'g': f'{st.dac_gain} dB',
                 'w': ('volume and Woofer' if st.subf else 'volume only') if st.follow else 'off',
+                'l': f'{st.hpf} Hz' if st.hpf else 'off',
+                'e': f'{st.peq[0]} Hz {st.peq[1]} dB' if st.peq and st.peq[1] else 'off',
                 'p': 'on',
                 'feed': f'now playing {FEEDS[self.feed_req][0] if self.feed_req else "the feed"}',
             }[k]
@@ -1619,6 +1658,15 @@ def ui():
                 ]
                 if st.follow is not None:
                     rows += [f'  follow {follow_text(st)}']
+                if st.hpf is not None:
+                    rows += [f'  low cut {f"{st.hpf} Hz" if st.hpf else "off"}']
+                if st.peq is not None:
+                    eq = (
+                        f'{st.peq[0]} Hz {st.peq[1]} dB, Q {st.peq[2] / 10:g}'
+                        if st.peq[1]
+                        else 'off'
+                    )
+                    rows += [f'  room EQ {eq}']
             else:
                 # at 80 columns the gain does not fit after the playing state
                 rows += [
@@ -1928,6 +1976,32 @@ def ui():
             if new == cur:
                 return self.say(f'{ACT["g"]}: gain at limit, {cur} dB', True)
             self.send(f'i2s gain {new}', kind='g')
+
+        HPF_STEPS = (0, 20, 25, 28, 30, 35)
+
+        def action_hpf(self):
+            if self.st.gone:
+                return self.say(NO_BOARD, True)
+            if self.st.hpf is None:
+                return self.say(
+                    f'{ACT["l"]}: this firmware has no low cut. Flash the current firmware.', True
+                )
+            nxt = [h for h in self.HPF_STEPS if h > self.st.hpf]
+            self.send(f'i2s hpf {nxt[0] if nxt else 0}', kind='l')
+
+        PEQ_STEPS = (0, -3, -6, -9, -12)
+
+        def action_peq(self):
+            if self.st.gone:
+                return self.say(NO_BOARD, True)
+            if self.st.peq is None:
+                return self.say(
+                    f'{ACT["e"]}: this firmware has no room EQ. Flash the current firmware.', True
+                )
+            hz, db, q = self.st.peq
+            nxt = [d for d in self.PEQ_STEPS if d < db]
+            d = nxt[0] if nxt else 0
+            self.send(f'i2s peq {hz} {d} {q}' if d else 'i2s peq off', kind='e')
 
         def action_follow(self):
             if self.st.gone:
@@ -2358,6 +2432,17 @@ async def selftest_ui(App):
             await pilot.press('w')
             await go(1)
             check(f'w Follow volume: {mode}')
+        for cut in '20 Hz', '25 Hz', '28 Hz', '30 Hz', '35 Hz', 'off':
+            await pilot.press('l')
+            await go(1)
+            check(f'l Low cut: {cut}')
+        for depth in '-3', '-6', '-9', '-12':
+            await pilot.press('e')
+            await go(1)
+            check(f'e Room EQ: 42 Hz {depth} dB')
+        await pilot.press('e')
+        await go(1)
+        check('e Room EQ: off')
         await pilot.press('v')
         check('v Spectrum: hidden')
         await pilot.press('r')

@@ -37,7 +37,7 @@ All sources are in `firmware/main/`.
 | `sram_guard.ld` | asserts that IRAM, data and BSS end below 0x40820000 | linker |
 | `sdkconfig.defaults` (in `firmware/`) | `CONFIG_ESP_PHY_ENABLE_CERT_TEST=y` (gives `phy_set_chanfreq` and `force_rx_gain`, used receive-only), options that return IRAM to the heap | build |
 
-Settings kept over a reboot live in the NVS namespace `Open-Ensemble`: `acq` (header constants, pair, centres, carrier offset, auto flag, gain per channel, each side's last pair), `agc_t`, `chan`, `hq`, `i2s_gain`, `vol_follow`, `sub_follow`, `vol_v` and `sub_q` (the last followed volume and Woofer level, quarter dB), written by `acq.c`; `autoplay` and `feed`, written by `console.c`. With no `feed` and no `chan` stored the board plays the default feed `centre`; with only a `chan` stored it plays that group's L0 (L1 for `bass`).
+Settings kept over a reboot live in the NVS namespace `Open-Ensemble`: `acq` (header constants, pair, centres, carrier offset, auto flag, gain per channel, each side's last pair), `agc_t`, `chan`, `hq`, `i2s_gain`, `vol_follow`, `sub_follow`, `vol_v` and `sub_q` (the last followed volume and Woofer level, quarter dB), `hpf` (the low cut, Hz), `peq_hz`, `peq_db` and `peq_q` (the room EQ: Hz, dB, Q x 10), written by `acq.c`; `autoplay` and `feed`, written by `console.c`. With no `feed` and no `chan` stored the board plays the default feed `centre`; with only a `chan` stored it plays that group's L0 (L1 for `bass`).
 
 ## 2. Data flow
 
@@ -238,6 +238,8 @@ User commands:
 | `i2s follow on\|off` | volume follow (on by default): on the sub and rear feeds, the bar's volume messages (sub 0a, rears 0b, value / 4 dB, held at -20 dB at and below volume 10) are added to `i2s gain`, the total capped at 0 dB; stored by `store`, the last value also in an audio gap |
 | `i2s follow sub on\|off` | the bar's Woofer level (message 12) added too, sub feed only (on by default), stored by `store` |
 | `i2s vol <v>`, `i2s sub <q>` | test: as if the bar sent volume value v or Woofer level q (quarter dB) |
+| `i2s hpf <0\|10..60>` | subsonic filter (low cut): a 4th-order Butterworth high-pass at this corner, Hz, before the output gain; 0 (off) by default, for a ported subwoofer on the sub feed; stored by `store` |
+| `i2s peq <Hz> <dB> <Q x 10>`, `i2s peq off` | room EQ: one peaking filter after the high-pass, 20 to 200 Hz, -15 to +6 dB, Q 0.5 to 10; off (0 dB) by default, to take down a room mode; stored by `store` |
 | `hq on\|off` | full-layer mode on the I2S output (16 bits, two frames later; the PCM records are unchanged), off at boot unless stored by `store` |
 | `stats`, `i2s` | one status line each |
 | `restart`, `download` | software restart / restart into ROM download mode |

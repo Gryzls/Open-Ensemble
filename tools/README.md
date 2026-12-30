@@ -33,6 +33,8 @@ analysis of a recording.
 | `h` | output mode: toggles the board's DAC output between 12-bit, low latency (`hq off`, the default at boot) and 16-bit with refinement layers 2 and 3, about 9 ms more delay (`hq on`); `s` keeps it across a restart. Play on PC (`p`) is not affected: the PCM records never carry layers 2 and 3. The footer shows the current mode (`h 12-bit`, `h 16-bit`) |
 | `+` `=` `]`, `-` `_` `[` | the board DAC's gain up (`+`, `=` or `]`) or down (`-`, `_` or `[`) by 1 dB (`i2s gain <dB>`, -40 to +12, 0 by default); `s` keeps it across a restart. The footer shows the pair as `+/- gain`, the Board DAC row shows the gain (`gain -3 dB`), and a press past -40 or +12 says `gain at limit` |
 | `w` | follow the bar's volume: with its Woofer level, the volume only, or off (`i2s follow`, `i2s follow sub`); on the sub and rear feeds only. `s` keeps it across a restart. Not in the footer; the wide layout shows the mode and the gain it adds under Board DAC |
+| `l` | low cut: the subsonic filter on the board's DAC output through off, 20, 25, 28, 30 and 35 Hz (`i2s hpf <Hz>`, off by default), for a ported subwoofer on the sub feed; `s` keeps it across a restart. Not in the footer; the wide layout shows it under Board DAC |
+| `e` | room EQ: the depth of the peaking filter at its frequency through off, -3, -6, -9 and -12 dB (`i2s peq <Hz> <dB> <Q x 10>` sets the frequency and width, off by default); `s` keeps it across a restart. Not in the footer; the wide layout shows it under Board DAC |
 | `v` | show or hide the spectrum |
 | `t` | dark or light theme |
 | `r` `r` | restart the board (press twice within 3 s) |

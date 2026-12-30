@@ -160,6 +160,7 @@ bool pcm_hq;     /* pcm.c: the full-layer mode, stored with the pair */
 int i2s_gain_db; /* i2s_out.c: the output gain, stored with the pair */
 bool i2s_vol_follow = true, i2s_sub_follow = true; /* i2s_out.c: volume follow, stored with it */
 int i2s_vol_v = -80, i2s_sub_q;
+int i2s_hpf_hz, i2s_peq_hz = 42, i2s_peq_db, i2s_peq_q10 = 40; /* the low cut and the room EQ */
 volatile bool i2s_vol_dirty;
 void i2s_vol_set(int v) { i2s_vol_v = v; }
 void i2s_sub_set(int q) { i2s_sub_q = q; }

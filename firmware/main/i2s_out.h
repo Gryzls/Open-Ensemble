@@ -38,3 +38,5 @@ void i2s_vol_set(int v);             /* a volume value (quarter dB, held to -80.
 void i2s_sub_set(int q);             /* a Woofer level (quarter dB, held to -48..24) */
 void i2s_follow_feed(unsigned type); /* the message type the feed follows: 0x0a, 0x0b, 0 none */
 void i2s_header(uint8_t hdr[2][9]);  /* a verified burst header: the volume messages */
+extern int i2s_hpf_hz;               /* subsonic filter corner, Hz (0 off; i2s hpf) */
+extern int i2s_peq_hz, i2s_peq_db, i2s_peq_q10; /* room EQ: Hz, dB (0 off), Q x 10 */

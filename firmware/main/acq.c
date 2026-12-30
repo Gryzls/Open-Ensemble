@@ -784,6 +784,10 @@ static void store(store_t *st)
         if (!r) r = nvs_set_u8(h, "vol_follow", i2s_vol_follow);
         if (!r) r = nvs_set_u8(h, "sub_follow", i2s_sub_follow);
         if (!r) r = nvs_set_u8(h, "vol_v", (uint8_t)(int8_t)i2s_vol_v);
+        if (!r) r = nvs_set_u8(h, "hpf", (uint8_t)i2s_hpf_hz);
+        if (!r) r = nvs_set_u8(h, "peq_hz", (uint8_t)i2s_peq_hz);
+        if (!r) r = nvs_set_u8(h, "peq_db", (uint8_t)(int8_t)i2s_peq_db);
+        if (!r) r = nvs_set_u8(h, "peq_q", (uint8_t)i2s_peq_q10);
         if (!r) r = nvs_set_u8(h, "sub_q", (uint8_t)(int8_t)i2s_sub_q);
         if (!r) i2s_vol_dirty = false;
         if (!r) r = nvs_commit(h);
@@ -1263,6 +1267,10 @@ void acq_init(void)
         if (!nvs_get_u8(h, "vol_v", &t)) i2s_vol_set((int8_t)t);
         if (!nvs_get_u8(h, "sub_q", &t)) i2s_sub_set((int8_t)t);
         i2s_vol_dirty = false;
+        if (!nvs_get_u8(h, "hpf", &t) && t <= 60) i2s_hpf_hz = t; /* applied at i2s_init */
+        if (!nvs_get_u8(h, "peq_hz", &t)) i2s_peq_hz = t;         /* checked at i2s_init */
+        if (!nvs_get_u8(h, "peq_db", &t)) i2s_peq_db = (int8_t)t;
+        if (!nvs_get_u8(h, "peq_q", &t)) i2s_peq_q10 = t;
         nvs_close(h);
     }
     s_nvs = rb == ESP_ERR_NVS_NOT_FOUND       ? 1

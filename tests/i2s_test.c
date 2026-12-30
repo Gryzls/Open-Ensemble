@@ -1013,6 +1013,47 @@ static void test_follow(void)
     i2s_vol_follow = true, i2s_follow_feed(0), set_out_gain(0);
 }
 
+/* The level of a sine of f Hz through the low cut and room EQ, dB against the input (the first
+ * second dropped: the filters settle) */
+static double tone_db(double f)
+{
+    hpf_t h = {0};
+    double in = 0, out = 0;
+    for (int i = 0; i < 3 * RATE; ++i) {
+        int x = (int)lround(10000 * sin(2 * M_PI * f * i / RATE)), y = hpf(&h, 0, x);
+        if (i >= RATE) in += (double)x * x, out += (double)y * y;
+    }
+    return 10 * log10(out / in);
+}
+
+static void test_lowcut_eq(void)
+{
+    /* off by default: bit-exact */
+    TEST_ASSERT_EQUAL_INT(0, i2s_hpf_hz);
+    TEST_ASSERT_EQUAL_INT(0, i2s_peq_db);
+    hpf_set(i2s_hpf_hz);
+    TEST_ASSERT_TRUE(peq_set(i2s_peq_hz, i2s_peq_db, i2s_peq_q10));
+    hpf_t h = {0};
+    for (int x = -32768; x <= 32767; x += 13) TEST_ASSERT_EQUAL_INT(x, hpf(&h, 0, x));
+    /* 4th-order Butterworth at 25 Hz: -3 dB at the corner, 1 / sqrt(1 + (fc / f)^8) */
+    hpf_set(25);
+    for (double f = 10; f <= 120; f += 5) {
+        double want = -10 * log10(1 + pow(25 / f, 8));
+        TEST_ASSERT_DOUBLE_WITHIN(0.1, want, tone_db(f));
+    }
+    hpf_set(0);
+    /* room EQ: -6 dB at its frequency, about 0 dB well away from it */
+    TEST_ASSERT_TRUE(peq_set(44, -6, 60));
+    TEST_ASSERT_DOUBLE_WITHIN(0.1, -6, tone_db(44));
+    TEST_ASSERT_DOUBLE_WITHIN(0.3, 0, tone_db(120));
+    TEST_ASSERT_DOUBLE_WITHIN(0.3, 0, tone_db(20));
+    TEST_ASSERT_FALSE(peq_set(10, -6, 60));
+    TEST_ASSERT_FALSE(peq_set(44, -20, 60));
+    TEST_ASSERT_TRUE(peq_set(44, 0, 60)); /* i2s peq off */
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, 0, tone_db(44));
+    peq_set(42, 0, 40);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1038,5 +1079,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_mute_anchor);
     RUN_TEST(test_gain);
     RUN_TEST(test_follow);
+    RUN_TEST(test_lowcut_eq);
     return UNITY_END();
 }

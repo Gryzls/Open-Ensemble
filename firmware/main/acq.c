@@ -402,9 +402,11 @@ static bool scan(unsigned gen, ev_t *e)
  * showed both signs); acq_one_off passes a burst within 50 us of one frame off a's, so this holds
  * for the 5-60 us offset only (with 80 us or 660 us the other group's channel is rejected there,
  * and a pair of the other group is found by the `other` sweep). Before a side check (boot without a
- * stored partner, `forget`) the other group's channel can still be picked */
+ * stored partner, `forget`) the other group's channel can still be picked; its group bits then
+ * refuse it (lock_loop) */
+static unsigned s_not; /* refused in this partner search: its group bits name the other side */
 static bool other_gs(unsigned m, unsigned a)
-{ return a != s_gs[0] && a != s_gs[1] && (m == s_gs[0] || m == s_gs[1]); }
+{ return m == s_not || (a != s_gs[0] && a != s_gs[1] && (m == s_gs[0] || m == s_gs[1])); }
 
 static void save_pending(void);
 static unsigned partner(unsigned gen, unsigned a, int64_t *ta, ev_t *e, bool other)
@@ -817,21 +819,20 @@ static int hside(unsigned gen, ev_t *e, unsigned *nb)
     return acq_vote(&st, 0);
 }
 
-/* Is mhz the bar's third group? Its group bits (acq_vote; both carriers demodulated meanwhile,
- * acq_learn) on the burst grid of t_us (us), until they decide, a 10, an 11 or a 01 with L0 comes
- * (no third group), 4 of its bursts gave no vote (the header not read) or 250 ms pass: the left
- * group shows a 10 within 3 of its bursts, the right group an 11 in each, the third group decides
- * in THIRD_N (145 ms) */
-static bool gvote(unsigned gen, unsigned mhz, int64_t t_us)
+/* The group of e's channel from its group bits (acq_vote; both carriers demodulated meanwhile,
+ * acq_learn), on e's burst grid and at the gain e came at (a partner can sit 18 indices from the
+ * lock channel), until they decide, 4 bursts gave no vote (the header not read) or 250 ms pass: 1
+ * left, 2 right, 3 the third group (THIRD_N votes, 145 ms), 0 undecided */
+static int gvote(unsigned gen, const ev_t *e)
 {
     ev_t f;
-    unsigned st = 0, n = 0;
-    tune_to(mhz), xQueueReset(s_q), s_hv = 0, s_vmhz = mhz;
-    s_solo10 = (uint32_t)(t_us * 10), s_solo_ms = NOW() / 1000, s_solo = true;
-    for (int64_t end = NOW() + 250000; wait_ev(gen, (end - NOW()) / 1000 + 1, &f, mhz, 0);)
-        if (st = s_hv, acq_vote(&st, 0) || st >> 2 & 7 || (!st && ++n >= 4)) break;
-    s_solo = false, s_vmhz = 0, st = s_hv;
-    return acq_vote(&st, 0) == 3;
+    unsigned st = 0, n = 0, g = rx_gain_now();
+    rx_gain(e->gl), tune_to(e->mhz), xQueueReset(s_q), s_hv = 0, s_vmhz = e->mhz;
+    s_solo10 = (uint32_t)(e->t_us * 10), s_solo_ms = NOW() / 1000, s_solo = true;
+    for (int64_t end = NOW() + 250000; wait_ev(gen, (end - NOW()) / 1000 + 1, &f, e->mhz, 0);)
+        if (st = s_hv, acq_vote(&st, 0) || (!st && ++n >= 4)) break;
+    s_solo = false, s_vmhz = 0, st = s_hv, rx_gain(g);
+    return acq_vote(&st, 0);
 }
 
 /* # MISS <MHz> t=<slot us> g=<gain setting> lo=<hop call us> late nf gate=<gate bursts from 1 ms
@@ -942,11 +943,20 @@ static void lock_loop(unsigned gen)
             int cen_a = 350 + e.off_hz / 1000;
             /* found again: its own last setting (the sweep's is the lock channel's, where a partner
              * 11 dB stronger clipped and failed the probe) */
-            for (int k = 0; k < 2;
-                 ++k) { /* a partner whose group bits name the third group: once more without it */
+            /* a partner whose group bits name the third group, or the other side than a's: once
+             * more without it. Measured: the left group's 5809, one frame off the right group's
+             * 5773 and louder than its own 5801, gave the centre every other frame */
+            s_not = 0;
+            for (int k = 0; k < 2; ++k) {
                 b = partner(gen, a, &e.t_us, &f, false), gb = b && b == s_pg[0] ? s_pg[1] : f.gl;
-                if (!b || !gvote(gen, b, f.t_us)) break;
-                third_add(b), b = 0;
+                int sb = b ? gvote(gen, &f) : 0;
+                if (sb == 3) third_add(b);
+                else if (sb && gvote(gen, &e) == 3 - sb) {
+                    s_not = b;
+                    note("# REFUSE %u.35 side=%c, lock %u.35 side=%c\n", b, "-LR"[sb], a,
+                         "-RL"[sb]);
+                } else break;
+                b = 0;
             }
             if (b && !f.audio && s_hop_on && !probe(gen, a, b, gb)) b = 0;
             if (gen != s_gen) break;
@@ -969,7 +979,7 @@ static void lock_loop(unsigned gen)
         if (a != s_gs[0] && a != s_gs[1]) s_side = s_by = 0;
         /* the third group (group bits 01 only) is no feed, whatever the side wanted: no L0, its
          * bursts L1 and U1 */
-        if (!want && !s_learn && gvote(gen, a, e.t_us)) {
+        if (!want && !s_learn && gvote(gen, &e) == 3) {
             third_add(a), s_st.mhz[0] = s_st.mhz[1] = 0, a = 0;
             continue;
         }

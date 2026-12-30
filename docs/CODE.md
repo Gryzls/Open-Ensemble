@@ -75,7 +75,7 @@ Code: `acq_task` in `acq.c` (`scan`, `gain_search`, `lock_loop`), fed by `acq_sy
 
 A gain search and a channel scan find a burst whose header carries the stored header constants, the receiver's copy of the bar's constant header bits. `acq_match` matches the constant header bits except the fields that change with announcements (`s_mask`, `acq_rules.c`). The header constants are learned per carrier (lower and upper half) on a fresh board or after `forget`, and an accepted burst must carry the half of the carrier it was demodulated on. The sync word is searched at each whole sync byte first, then once more allowing one wrong symbol (`sync1`).
 
-The second channel of the pair is found one frame away by the frame period and a sweep of the grid; a sweep that decodes nothing runs once more 12 gain indices higher, since the two channels of a pair can sit 18 indices apart. A partner seen with audio is taken at once; one seen with header-only bursts is hopped for 1 s first (`# PROBE`) and taken with at least half the lock channel's rate. Of two channels 8 MHz apart the one under the phase-error suspect level (12 deg) is the true channel and the other its 8 MS/s image.
+The second channel of the pair is found one frame away by the frame period and a sweep of the grid; a sweep that decodes nothing runs once more 12 gain indices higher, since the two channels of a pair can sit 18 indices apart. A partner seen with audio is taken at once; one seen with header-only bursts is hopped for 1 s first (`# PROBE`) and taken with at least half the lock channel's rate. A partner whose group bits name the other side than the lock channel's is refused (`# REFUSE`) and the sweep runs once more without it. Of two channels 8 MHz apart the one under the phase-error suspect level (12 deg) is the true channel and the other its 8 MS/s image.
 
 ### Lock loop, repair and side
 
@@ -271,7 +271,7 @@ The fields are named in the line itself; the ones read most:
 - **`# I2S`**: `err`, `tgt`, `trim`, `mclk`, `frames`, `conceal` (reception losses), `silence` (the bar sent no audio), `under`, `late`, `resync`, `smin`, `patched`, `restored`, `restored_partial`, `interp`, `hq`, `hqdue`, `hq2`, `hq3`, `hqlate`, `a2d`/`a2dmin`/`a2dmax` (air to DAC, us), `stall`, `reset`.
 - **`# B <MHz> <t>`** (`trace on`): `g` gain, `rms` (0.1 LSB), `pk` peak 0-7, `q` phase error (0.25 deg, 255 no symbols), `ok` (0 no decode, 1 without the feed's stream, 2 with it), `l` lane.
 - **`# MISS <MHz>`** (hopping, `trace on` or `miss`): an empty slot with `g`, `lo`, `late`, `nf`, `gate` and up to 3 gate bursts as `<dt>:<len>:<pk>:<rms>`.
-- **`# OK acq`**: `chan`, `side`, `by` (`header`, `order`, `learned`, `none`, `undecided`), `lock`, `pair`, `cen`, `off`, `count`, `nvs`. Acquisition lines: `# GAIN`, `# LEARN`, `# LOCK`, `# PAIR`, `# PSEARCH`, `# PROBE`, `# OSEARCH`, `# ALIAS`, `# CONFIRM`, `# REPAIR`, `# SIDE`, `# THIRD`, `# LOST`, `# NOLOCK`, `# SCAN`.
+- **`# OK acq`**: `chan`, `side`, `by` (`header`, `order`, `learned`, `none`, `undecided`), `lock`, `pair`, `cen`, `off`, `count`, `nvs`. Acquisition lines: `# GAIN`, `# LEARN`, `# LOCK`, `# PAIR`, `# PSEARCH`, `# PROBE`, `# REFUSE`, `# OSEARCH`, `# ALIAS`, `# CONFIRM`, `# REPAIR`, `# SIDE`, `# THIRD`, `# LOST`, `# NOLOCK`, `# SCAN`.
 
 How to read them to tell a reception loss from a software one is in [DIAGNOSIS.md](DIAGNOSIS.md).
 

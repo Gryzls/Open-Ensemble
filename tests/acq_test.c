@@ -262,7 +262,7 @@ static void sym_air(const ev_t *e) /* both carriers demodulated (car 3), lower f
         int p = acq_sync(y, n);
         for (int i = 0; sim_hdr && i < 5 && pcm_head(y, n, p, &h) >= 0; ++i)
             v[i] = h >> (32 - 8 * i);
-        acq_symbols(cur, c, e->t_us - LEAD * 2 / 3, y, n, p, 0, 350, e->q, 54, 60,
+        acq_symbols(cur, c, e->t_us - LEAD * 2 / 3, y, n, p, 0, 350, e->q, 54, e->gl,
                     sim_hdr ? v : NULL);
     }
 }
@@ -3303,6 +3303,58 @@ static void test_loop_one_group_weak(void)
                              msg);
 }
 
+/* The partner search with the other group 20 us off in the same frames, so its channel sits at the
+ * partner's place too, and cleaner: refused where its group bits name the other side than the lock
+ * channel's (a right lock, a left one, and the wrong channel stored as the partner), the board ends
+ * on its own pair; the same channel with the lock's own bits is taken */
+static unsigned clean_g;
+static bool clean_hook(unsigned g, int64_t f, int64_t *s, ev_t *e)
+{ return e->q = g == clean_g ? 8 : e->q, true; }
+static unsigned gb_right(unsigned g, int64_t f) { return 3; }
+static void test_loop_partner_side(void)
+{
+    static const struct {
+        unsigned chan, a, stored, b; /* the lock channel, its stored partner, the one expected */
+    } k[] = {{2, 5773, 0, 5801}, {1, 5785, 0, 5809}, {2, 5773, 5809, 5801}, {2, 5773, 0, 5809}};
+    for (unsigned i = 0; i < 4; ++i) {
+        loop_reset(5785, 5809), sym_lr();
+        bar[2] = 5773, bar[3] = 5801, grp_us[1] = 20, s_st.off_hz = 0, sim_l0 = true;
+        s_chan = k[i].chan, clean_g = k[i].chan == 1, sim_hook = clean_hook;
+        s_st.mhz[0] = k[i].a, s_st.mhz[1] = k[i].stored, s_st.cen[0] = s_st.cen[1] = 350;
+        if (i == 3) gb_fn = gb_right;
+        int64_t t0 = now_us;
+        loop_run(8000000);
+        s_demod = false;
+        int j = line_i("# PAIR", t0);
+        snprintf(msg, sizeof(msg),
+                 "case %u: '%s', hopping %u/%u, side %u, mute %d, expected %u/%u playing", i,
+                 j < 0 ? "none" : lines[j].s, s_hch[0], s_hch[1], s_side, acq_mute(), k[i].a,
+                 k[i].b);
+        TEST_ASSERT_TRUE_MESSAGE(line_n("# PAIR", t0, now_us) == 1 && s_hch[0] == k[i].a &&
+                                     s_hch[1] == k[i].b && s_side == k[i].chan && !acq_mute(),
+                                 msg);
+    }
+}
+
+/* The right group's own partner out of reach and the left group's 5809 heard only from gain 50 on:
+ * the sweep finds it 12 indices over the lock channel's 40, and its group bits are read there too
+ */
+static void test_loop_partner_side_gain(void)
+{
+    loop_reset(5785, 5809), sym_lr();
+    bar[2] = 5773, grp_us[1] = 20, s_st.off_hz = 0, sim_l0 = true, s_chan = 2;
+    weak_mhz = 5809, weak_g = 50, sim_agc = 54;
+    s_st.mhz[0] = 5773, s_st.cen[0] = 350;
+    int64_t t0 = now_us;
+    loop_run(8000000);
+    s_demod = false;
+    int i = line_i("# PAIR", t0);
+    snprintf(msg, sizeof(msg), "partner 12 indices up: %u refused, '%s', expected no partner",
+             line_n("# REFUSE 5809.35", t0, now_us), i < 0 ? "none" : lines[i].s);
+    TEST_ASSERT_TRUE_MESSAGE(
+        line_i("# REFUSE 5809.35", t0) >= 0 && line_i("# PAIR 5773.35 5809", t0) < 0, msg);
+}
+
 static void test_loop_learn_centre(void)
 {
     sym_init();
@@ -4208,6 +4260,8 @@ int main(void)
     RUN_TEST(test_loop_one_group_paused);
     RUN_TEST(test_loop_third_image);
     RUN_TEST(test_loop_one_group_weak);
+    RUN_TEST(test_loop_partner_side);
+    RUN_TEST(test_loop_partner_side_gain);
     RUN_TEST(test_loop_side_other_audio);
     RUN_TEST(test_hop_both_carriers);
     RUN_TEST(test_hop_anchor);

@@ -101,7 +101,7 @@ The gate measures 32-sample block power against a noise floor and DC tracked per
 
 ### Carriers per feed
 
-`car` selects the carriers: lower (`car 1`), upper (`car 2`), both (`car 3`), or the one that held the played stream last, the other only when the stream is missing (`car 4`, `cf_step`). With no time left for the other carrier (long bursts), a whole frame without the stream moves the follow to the other carrier from the next burst on. The centre, sub and U feeds use `car 4`, since the bar moves L1, U0 and U1 between the carriers.
+`car` selects the carriers: lower (`car 1`), upper (`car 2`), both (`car 3`), or the one that held the played stream last, the other only when the stream is missing (`car 4`, `cf_step`). With no time left for the other carrier, a whole frame without the stream moves the follow to the other carrier from the next burst on, not counted in `cfsw`. The centre, sub and U feeds use `car 4`, since the bar moves L1, U0 and U1 between the carriers.
 
 ### Demodulation
 

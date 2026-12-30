@@ -269,7 +269,7 @@ The bar sends header-only bursts both while paused and in silence inside a track
 
 - **The fixed-pattern nibbles** were the same in every normal header of the bar (measured). A second model of the family, the HW-Q930F, sends the same fixed pattern, the same check codes and the same whitening, so these are constants of the family, not of one set (measured). What they encode is not known (4.7 What the fixed pattern could be); a receiver treats them as a fixed pattern to match, nothing more. Open-Ensemble matches them against a copy it learns from the air (4.5 How the receiver uses it).
 - **The status word** changes in pauses (`2001`), in the announcements when bitstream input stops or starts, and in the short messages during playback; the audio of these frames is unaffected (measured). So a receiver leaves it out of its match.
-- **The group bits** read 11 on the right group in every frame and 10 on the left group; with a subwoofer the left group sends 01 on some frames between (measured). A receiver counts only 10 and 11.
+- **The group bits** read 11 on the right group in every frame and 10 on the left group; with a subwoofer the left group sends 01 on some frames between (measured). A receiver counts 10 and 11; it counts 01 as the left group only when the burst carries L0 audio, which the sub-only third group never does, so a bar without rear speakers, which sends one group with 01 only, is still found.
 - **The length byte** is 2N, the segments of the whole burst; both carriers carry N, so it is always even (measured). N runs from 0 to 16, and N = 16, length `20`, occurs only in loud passages (measured).
 
 ### 4.3 The two carriers
@@ -291,7 +291,7 @@ For every burst, after the sync word:
 1. **Descramble** the five cycle symbols and the 36 header symbols of the demodulated carrier, and of the other carrier on the same timing.
 2. **Check** the header code over both carriers and correct up to 4 wrong bits.
 3. **Gate on the fixed pattern.** The header must match the receiver's copy of the fixed-pattern nibbles, which it learns from a burst whose first segment passes its own checks. It keeps the copy as the two carriers' halves of one mask, so the match also works on one carrier's bits as received. Leaving the status word out of the match keeps the audio of the frames that change them (inferred).
-4. **Read the group bits** of a header whose lower carrier reads 0 in bits 0-7 and `d9b` in bits 24-35, and decide the side once four headers in a row read 10, or four read 11; 01 counts for neither, and header-only bursts count too (measured).
+4. **Read the group bits** of a header whose lower carrier reads 0 in bits 0-7 and `d9b` in bits 24-35, and decide the side once four headers in a row read 10, or four read 11; 01 counts for neither unless the burst carries L0 (then it counts as 10), and header-only bursts count too (measured).
 5. **Read N**, half the length byte, and hand the burst to the segment parser. The parser reads segments as far as the symbols reach; N says whether the burst came whole. A burst that holds fewer segments than N was cut short, not silent (inferred), and N = 0 is a header-only burst, which keeps the frame clock but carries no audio. A receiver that reads only nibble 20 takes a burst of 16 segments for a header-only one.
 
 ### 4.6 The segment trailer

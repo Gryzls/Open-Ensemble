@@ -6,8 +6,8 @@ One screen: the feed this board plays, the bar it follows with a one-line link v
 reception per channel, the board's DAC and playback on this PC with its level and spectrum. Find bar (f), Store (s),
 Forget bar (c) and Play on PC (p) are buttons that show their state; a, i, h, + -, v, t, r, d, ? and q are in the
 footer (h: output mode, 12-bit low latency or 16-bit with full layers two frames later, `hq on|off`; + or = or ] and
-- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12; w: follow the bar's volume and Woofer
-level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`; Store keeps them all).
+- or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12). w (not in the footer): follow the bar's volume
+and Woofer level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`. Store keeps them all.
 
 At connect it sends `records off` and `start` (status reports on, no packets), then polls `stats`, `chan` and `i2s`
 every 5 s. Without --port it picks the ESP32-C5 USB serial port (303a:1001), asks if there are several, and waits
@@ -1131,6 +1131,7 @@ def ui():
                 'w,W',
                 'follow',
                 'Follow',
+                show=False,  # the footer is full at 80 columns
                 tooltip="follow the bar's volume and Woofer, the volume only, or off",
             ),
             Binding('v,V', 'spectrum', 'Spectrum'),
@@ -1937,11 +1938,11 @@ def ui():
                     True,
                 )
             if not self.st.follow:  # off: volume and Woofer
-                self.send('i2s follow sub on', 'i2s follow on', kind='w')
+                self.send('i2s follow on', kind='w')
             elif self.st.subf:  # volume and Woofer: volume only
                 self.send('i2s follow sub off', kind='w')
-            else:  # volume only: off
-                self.send('i2s follow off', kind='w')
+            else:  # volume only: off, with the Woofer on again for the next press
+                self.send('i2s follow off', 'i2s follow sub on', kind='w')
 
         def action_dac(self):
             if self.st.gone:
@@ -2316,6 +2317,7 @@ async def selftest_ui(App):
             'Following both channels',
             '5773.35 + 5849.35 MHz, both found',
             ' OK ',
+            'q Quit',  # the footer's last key: all of them fit
         )
         await pilot.press('s')
         await go(1)
@@ -2352,6 +2354,10 @@ async def selftest_ui(App):
         await go(1)
         await pilot.press('plus')
         check('+/- DAC gain: gain at limit, 12 dB')
+        for mode in 'volume only', 'off', 'volume and Woofer':
+            await pilot.press('w')
+            await go(1)
+            check(f'w Follow volume: {mode}')
         await pilot.press('v')
         check('v Spectrum: hidden')
         await pilot.press('r')

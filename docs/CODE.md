@@ -37,7 +37,7 @@ All sources are in `firmware/main/`.
 | `sram_guard.ld` | asserts that IRAM, data and BSS end below 0x40820000 | linker |
 | `sdkconfig.defaults` (in `firmware/`) | `CONFIG_ESP_PHY_ENABLE_CERT_TEST=y` (gives `phy_set_chanfreq` and `force_rx_gain`, used receive-only), options that return IRAM to the heap | build |
 
-Settings kept over a reboot live in the NVS namespace `Open-Ensemble`: `acq` (header constants, pair, centres, carrier offset, auto flag, gain per channel, each side's last pair), `agc_t`, `chan` and `hq`, written by `acq.c`; `autoplay` and `feed`, written by `console.c`. With no `feed` and no `chan` stored the board plays the default feed `centre`; with only a `chan` stored it plays that group's L0 (L1 for `bass`).
+Settings kept over a reboot live in the NVS namespace `Open-Ensemble`: `acq` (header constants, pair, centres, carrier offset, auto flag, gain per channel, each side's last pair), `agc_t`, `chan`, `hq`, `i2s_gain`, `vol_follow`, `sub_follow`, `vol_v` and `sub_q` (the last followed volume and Woofer level, quarter dB), written by `acq.c`; `autoplay` and `feed`, written by `console.c`. With no `feed` and no `chan` stored the board plays the default feed `centre`; with only a `chan` stored it plays that group's L0 (L1 for `bass`).
 
 ## 2. Data flow
 
@@ -167,7 +167,7 @@ Code: `i2s_push`, `put` in `i2s_out.c`.
 
 ### NVS writes
 
-The I2S DMA callback is not IRAM-safe, so any flash access stalls the DMA, which repeats its queued buffers. Rule: **never write NVS while audio plays.** The verified pair is stored after 100 ms without audio on air and in the ring, in a partner sweep, at a loss, or 100 ms after a console command with the output muted. Console commands that store (`store`, `auto`, `auto off`, `chan`, `feed`, `forget`, `autoplay`) write when they run. The pair is rewritten only when it changed. When the `acq` blob did not load at boot, no blob is written until the record holds the header constants and a pair, so the `auto` autoplay sends does not write a cleared record over the stored pair (`nvs=ok|empty|bad` in `# OK acq`). A corrupt or version-changed partition is erased at boot (`# NVS erased`).
+The I2S DMA callback is not IRAM-safe, so any flash access stalls the DMA, which repeats its queued buffers. Rule: **never write NVS while audio plays.** The verified pair is stored after 100 ms without audio on air and in the ring, in a partner sweep, at a loss, or 100 ms after a console command with the output muted. A changed volume or Woofer level is stored in the same 100 ms gap. Console commands that store (`store`, `auto`, `auto off`, `chan`, `feed`, `forget`, `autoplay`) write when they run. The pair is rewritten only when it changed. When the `acq` blob did not load at boot, no blob is written until the record holds the header constants and a pair, so the `auto` autoplay sends does not write a cleared record over the stored pair (`nvs=ok|empty|bad` in `# OK acq`). A corrupt or version-changed partition is erased at boot (`# NVS erased`).
 
 ## 4. Timing budget per burst
 

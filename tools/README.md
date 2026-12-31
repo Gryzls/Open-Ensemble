@@ -32,6 +32,7 @@ analysis of a recording.
 | `i` | the board's DAC on or off |
 | `h` | output mode: toggles the board's DAC output between 12-bit, low latency (`hq off`, the default at boot) and 16-bit with refinement layers 2 and 3, about 9 ms more delay (`hq on`); `s` keeps it across a restart. Play on PC (`p`) is not affected: the PCM records never carry layers 2 and 3. The footer shows the current mode (`h 12-bit`, `h 16-bit`) |
 | `+` `=` `]`, `-` `_` `[` | the board DAC's gain up (`+`, `=` or `]`) or down (`-`, `_` or `[`) by 1 dB (`i2s gain <dB>`, -40 to +12, 0 by default); `s` keeps it across a restart. The footer shows the pair as `+/- gain`, the Board DAC row shows the gain (`gain -3 dB`), and a press past -40 or +12 says `gain at limit` |
+| `w` | follow the bar's volume: with its Woofer level, the volume only, or off (`i2s follow`, `i2s follow sub`); on the sub and rear feeds only. `s` keeps it across a restart. Not in the footer; the wide layout shows the mode and the gain it adds under Board DAC |
 | `v` | show or hide the spectrum |
 | `t` | dark or light theme |
 | `r` `r` | restart the board (press twice within 3 s) |

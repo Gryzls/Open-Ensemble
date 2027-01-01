@@ -53,7 +53,7 @@ Each rear speaker of the Q990F has three drivers: front, side-firing and up-firi
 
 The names in code are the firmware's feed names; the setup tool shows them as "Left front", "Left top (ceiling)" and so on. Front here means the rear speaker's front-firing driver, not the front of the room.
 
-The interesting ones are the last three. A speaker in the ceiling can work better than a bounce off it, and that is normally the expensive part of a surround setup with height speakers: a receiver with enough channels, speaker wire through the house. Here it is one receiver board, a DAC and a small amplifier per speaker, and the soundbar's own processing does the rest. Put a receiver on the up-firing channel and connect a ceiling speaker; put one on the side-firing channel and connect a speaker on the side wall. The same goes for a second subwoofer.
+The interesting ones are the last three. A speaker in the ceiling can work better than a bounce off it, and that is normally the expensive part of a surround setup with height speakers: a receiver with enough channels, speaker wire through the house. Here it is one receiver board, a DAC and a small amplifier per speaker, and the soundbar's own processing does the rest. Put a receiver on the up-firing channel and connect a ceiling speaker; put one on the side-firing channel and connect a speaker on the side wall. The same goes for a second subwoofer; [docs/SUB.md](docs/SUB.md) explains how to connect it and set its level.
 
 One receiver plays one channel. For more speakers, use more receivers, each set to its own channel. The soundbar keeps driving its own rear speakers and sub at the same time, so you are adding to the setup, not replacing it.
 
@@ -178,6 +178,7 @@ The console commands are in [docs/CODE.md](docs/CODE.md), section 7.
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): how RSL-SRD works, in principle
 - [docs/CODE.md](docs/CODE.md): firmware internals and console commands
 - [docs/HARDWARE.md](docs/HARDWARE.md): wiring for the XIAO ESP32-C5 with the PCM5102 MK2.0 DAC board or the Adafruit 6513 amplifier board
+- [docs/SUB.md](docs/SUB.md): a second subwoofer on the sub feed, and setting its level
 - [docs/DIAGNOSIS.md](docs/DIAGNOSIS.md): analysing a dropout or audio fault yourself
 - [case/README.md](case/README.md): a 3D-printable case for the XIAO ESP32-C5 with the PCM5102 MK2.0 DAC board
 - [tools/README.md](tools/README.md): the PC tools, and how to log and record
@@ -188,6 +189,7 @@ The console commands are in [docs/CODE.md](docs/CODE.md), section 7.
 - [C5VRX](https://github.com/Twotoz/C5VRX) by Twotoz and contributors: the way to get a continuous stream of raw radio samples out of the ESP32-C5 comes from this project. Copyright (C) Twotoz and the C5VRX contributors, GPL-3.0-only, ported and modified for this project.
 - [ESPARGOS esp-sdr](https://github.com/ESPARGOS/esp-sdr): the receiver calibration follows their work, and they showed that the ESP32-C5 debug path carries usable radio samples. The receive DC calibration is translated from esp-sdr's rx_recalibration.c, Copyright (C) the ESP-SDR contributors (ESPARGOS), GPL-3.0-or-later, used under GPL-3.0-only.
 - [ESP-IDF](https://github.com/espressif/esp-idf) by Espressif: the firmware is built on it and links its binary PHY and Wi-Fi libraries, which Espressif distributes under Apache-2.0.
+- [Gryzls](https://github.com/Gryzls): setup notes for the sub feed.
 
 ## License
 

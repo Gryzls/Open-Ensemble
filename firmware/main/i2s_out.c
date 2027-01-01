@@ -80,6 +80,15 @@ static bool s_x0_ok;
 static uint32_t s_fill_n, s_frames, s_conceal, s_silence, s_under, s_late, s_resync, s_patched;
 static int16_t *s_buf[2]; /* the DMA buffers the last two callbacks filled, newest first (NULL: not
                            * a whole DMA buffer) */
+typedef struct {
+    int32_t x1, x2, y1, y2;
+    int64_t e;
+} bq_t;
+typedef struct {
+    bq_t s[2][3]; /* [channel][stage]: the high-pass's two, then the room EQ */
+} hpf_t;
+/* the filter state now and at the start of each s_buf */
+static hpf_t s_hs, s_snap[2];
 static int s_trim, s_err; /* MCLK trim, Hz; last delay error, samples */
 static int s_e1, s_held,
     s_quiet; /* last accepted delay error (1/16 samples); seconds held since; settled for */
@@ -165,6 +174,8 @@ static void ring_reset(unsigned src)
     s_cmask = 0;
     s_wr = ~0u;
     s_fill_sum = s_fill_n = 0;
+    memset(&s_hs, 0, sizeof(s_hs)), memset(s_snap, 0, sizeof(s_snap));
+    s_buf[0] = s_buf[1] = NULL; /* the queued buffers' old input stays out of it (refilter) */
     UNLOCK();
 }
 
@@ -288,13 +299,6 @@ static inline int16_t gain(int x)
  * filter is on keeps its state (the last samples in and out), so the output goes on without a step
  * (the corner and the EQ depth are set by ear while playing); a filter that was off starts from
  * zero. */
-typedef struct {
-    int32_t x1, x2, y1, y2;
-    int64_t e;
-} bq_t;
-typedef struct {
-    bq_t s[2][3]; /* [channel][stage]: the high-pass's two, then the room EQ */
-} hpf_t;
 int i2s_hpf_hz;
 static int32_t s_hc[3][5]; /* per stage: b0 b1 b2 a1 a2, Q30 */
 static bool s_hon, s_pon;
@@ -302,7 +306,6 @@ static bool s_hon, s_pon;
  * the high-pass, to take down a room mode at the seat (a boom that rings on after the note; found
  * by ear with test tones, for example 44 Hz, -6 dB, Q 6). Off (0 dB) by default */
 int i2s_peq_hz = 42, i2s_peq_db, i2s_peq_q10 = 40;
-static hpf_t s_hs, s_snap[2];
 static int16_t s_rawb[2][DMA_FRAMES * 2], *s_raw[2] = {s_rawb[0], s_rawb[1]};
 static void hpf_set(int hz)
 {

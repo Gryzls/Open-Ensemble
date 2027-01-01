@@ -1103,6 +1103,30 @@ static void test_filter_step(void)
     peq_set(42, 0, 40);
 }
 
+/* A ring reset (i2s on, i2s src) clears the filter state: after a loud 40 Hz tone through the low
+ * cut, silence plays as exact zeros, also when a restored frame refilters before the next callback
+ */
+static void test_filter_reset(void)
+{
+    static int16_t o[2 * 192];
+    int peak = 0;
+    hpf_set(25), reset(0);
+    for (int i = 0; i < RATE / 192; ++i) { /* 1 s */
+        pcm_out_t f = fr(i, 14, 3);
+        int64_t t = (int64_t)(i * 4519.95);
+        for (int j = 0; j < 192; ++j)
+            f.pcm[0][j] = (int16_t)lround(20000 * sin(2 * M_PI * 40 * (i * 192 + j) / RATE));
+        put(t, t, &f), s_cb_t = t;
+        for (int b = 0; b < 4; ++b) play(o + 2 * DMA_FRAMES * b, DMA_FRAMES);
+        for (int j = 0; j < 192; ++j) peak = abs(o[2 * j]) > peak ? abs(o[2 * j]) : peak;
+    }
+    TEST_ASSERT_GREATER_THAN_INT(15000, peak);
+    ring_reset(s_src), refilter();
+    play(o, 192);
+    for (int j = 0; j < 2 * 192; ++j) TEST_ASSERT_EQUAL_INT(0, o[j]);
+    hpf_set(0);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1131,5 +1155,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_lowcut_eq);
     RUN_TEST(test_filter_clip);
     RUN_TEST(test_filter_step);
+    RUN_TEST(test_filter_reset);
     return UNITY_END();
 }

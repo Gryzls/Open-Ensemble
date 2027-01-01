@@ -284,7 +284,10 @@ static inline int16_t gain(int x)
  * about 25 Hz). For a subwoofer feed; off by default, as the board plays full-range feeds too. The
  * DMA buffers can be rewritten after they were filled (patch_in, restore): the input of the last
  * two is kept (s_raw) with the filter state at each one's start (s_snap), and a rewrite runs the
- * filter over both again (refilter), so the state stays whole. */
+ * filter over both again (refilter), so the state stays whole. A change of coefficients while a
+ * filter is on keeps its state (the last samples in and out), so the output goes on without a step
+ * (the corner and the EQ depth are set by ear while playing); a filter that was off starts from
+ * zero. */
 typedef struct {
     int32_t x1, x2, y1, y2;
     int64_t e;
@@ -315,11 +318,11 @@ static void hpf_set(int hz)
         }
     }
     LOCK();
-    memcpy(s_hc, c, sizeof(c)), s_hon = hz > 0, i2s_hpf_hz = hz;
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < 2 && !s_hon; ++ch)
         for (int k = 0; k < 2; ++k)
             memset(&s_hs.s[ch][k], 0, sizeof(bq_t)), memset(&s_snap[0].s[ch][k], 0, sizeof(bq_t)),
                 memset(&s_snap[1].s[ch][k], 0, sizeof(bq_t));
+    memcpy(s_hc, c, sizeof(c)), s_hon = hz > 0, i2s_hpf_hz = hz;
     UNLOCK();
 }
 static bool peq_set(int hz, int db, int q10)
@@ -334,11 +337,11 @@ static bool peq_set(int hz, int db, int q10)
         c[4] = (int32_t)lround((1 - al / A) * f);
     }
     LOCK();
-    memcpy(s_hc[2], c, sizeof(c)), s_pon = db != 0;
-    i2s_peq_hz = hz, i2s_peq_db = db, i2s_peq_q10 = q10;
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < 2 && !s_pon; ++ch)
         memset(&s_hs.s[ch][2], 0, sizeof(bq_t)), memset(&s_snap[0].s[ch][2], 0, sizeof(bq_t)),
             memset(&s_snap[1].s[ch][2], 0, sizeof(bq_t));
+    memcpy(s_hc[2], c, sizeof(c)), s_pon = db != 0;
+    i2s_peq_hz = hz, i2s_peq_db = db, i2s_peq_q10 = q10;
     UNLOCK();
     return true;
 }

@@ -1075,6 +1075,34 @@ static void test_filter_clip(void)
     peq_set(42, 0, 40);
 }
 
+/* A 40 Hz tone of amplitude 20000 through the output's filter state, samples i to n: the largest
+ * step from one output sample to the next (the tone's own: 105) */
+static int tone_step(int i, int n)
+{
+    static int last;
+    int max = 0;
+    for (; i < n; ++i) {
+        int y = hpf(&s_hs, 0, (int)lround(20000 * sin(2 * M_PI * 40 * i / RATE)));
+        if (i && abs(y - last) > max) max = abs(y - last);
+        last = y;
+    }
+    return max;
+}
+
+/* The low cut and the room EQ changed while a tone plays: no step in the output */
+static void test_filter_step(void)
+{
+    hpf_set(25), tone_step(0, RATE);
+    hpf_set(28);
+    TEST_ASSERT_LESS_THAN_INT_MESSAGE(400, tone_step(RATE, 2 * RATE), "low cut 25 to 28 Hz");
+    hpf_set(0);
+    TEST_ASSERT_TRUE(peq_set(44, -3, 60));
+    tone_step(0, RATE);
+    TEST_ASSERT_TRUE(peq_set(44, -6, 60));
+    TEST_ASSERT_LESS_THAN_INT_MESSAGE(400, tone_step(RATE, 2 * RATE), "room EQ -3 to -6 dB");
+    peq_set(42, 0, 40);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1102,5 +1130,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_follow);
     RUN_TEST(test_lowcut_eq);
     RUN_TEST(test_filter_clip);
+    RUN_TEST(test_filter_step);
     return UNITY_END();
 }

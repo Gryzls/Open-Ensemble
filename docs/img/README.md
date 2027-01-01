@@ -28,6 +28,8 @@ Dark mode (`prefers-color-scheme: dark`): ink `#E6EAEF`, subtitle grey `#A9B1BC`
 
 `system.svg` (830 x 300): what the bar sends to whom: the left group to the left rear speaker and the subwoofer, the right group to the right rear speaker, and the right group's unused centre stream to a mono speaker with an Open-Ensemble receiver; for docs/PROTOCOL.md "What it carries".
 
+`sub-feed-response.svg` (940 x 404): level over frequency of the subwoofer feed and of the front driver's rear stream, 20 Hz to 1 kHz, with the bass boost at 41 Hz, the fall under 30 Hz and the crossover near 140 Hz, the lines drawn through measured points; for docs/SUB.md "Filtering" and docs/PROTOCOL.md "Bass alignment". Same fonts and colours as the other figures.
+
 `tool-80x24.svg` (994 x 635.6): a screenshot of the setup tool in an 80x24 terminal (feed list, Bar panel with Link: GOOD, playback and spectrum), written by `tools/open_ensemble_tool.py --screenshot`; for README.md "Set up" and tools/README.md "Host tools".
 `setup.jpg` (900 x 554 pixels): the Seeed Studio XIAO ESP32-C5 and the PCM5102 MK2.0 DAC board side by side; for README.md "Why".
 

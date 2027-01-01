@@ -10,7 +10,9 @@ A PCM5102A DAC board into the LFE input of an active subwoofer, or of a plate am
 
 ## Filtering
 
-The soundbar filters the top of the feed only. The bottom runs down to the lowest film content, and a ported subwoofer can flap its port below its tuning: the DALI SUB E-12 F did on scenes below about 25 Hz. If the subwoofer or plate amplifier has a subsonic or low-cut filter, turn it on. A room mode shows up as one note that booms on every scene; if the subwoofer has an EQ, a cut of a few dB at that frequency does more than any level setting (in one room 6 dB at 44 Hz).
+The soundbar low-passes the feed, with the crossover near 140 to 145 Hz. Below that the feed has a bass boost of about 11 dB, peaking near 41 Hz. Under 30 Hz it falls again but does not stop, and a ported subwoofer can flap its port below its tuning: the DALI SUB E-12 F did on scenes below about 25 Hz. If the subwoofer or plate amplifier has a subsonic or low-cut filter, turn it on. A room mode shows up as one note that booms on every scene; if the subwoofer has an EQ, a cut of a few dB at that frequency does more than any level setting (in one room 6 dB at 44 Hz).
+
+![The subwoofer feed over frequency: a bass boost of about 11 dB near 41 Hz, falling again under 30 Hz, and a low-pass that crosses over to the rear speakers near 140 to 145 Hz](img/sub-feed-response.svg)
 
 ## Subwoofers that work
 

@@ -122,7 +122,9 @@ Open-Ensemble's receiver takes 8.8 to 9.9 ms from the air to the DAC by default 
 
 **Volume.** Up to volume 10 the master volume is a digital gain applied in the stream, the same on all four streams, about 2.98 dB per step (measured between volume 4 and 1). Above 10 the samples stay at the volume-10 level (measured on a HW-Q995H) and the volume travels in a status message. A receiver with a fixed output level therefore follows the bar up to volume 10 only; to follow it further it must read the message (5.4 Volume and speaker levels).
 
-**Bass alignment.** The bar mixes the bass of every source channel into the subwoofer feed with a crossover near 140-145 Hz, and the subwoofer feed lags the rear streams by about 4 ms, so a receiver that plays it beside the rear streams of the same frame reproduces the bar's own alignment.
+**Bass alignment.** The bar mixes the bass of every source channel into the subwoofer feed with a crossover near 140-145 Hz, and the subwoofer feed lags the rear streams by about 4 ms, so a receiver that plays it beside the rear streams of the same frame reproduces the bar's own alignment. The feed has a bass boost of about 11 dB that peaks near 41 Hz and falls again under 30 Hz, and its low-pass meets the matching high-pass of the rear streams at the crossover (measured).
+
+![Level over frequency of the subwoofer feed and of a rear stream. The subwoofer feed, one main channel's bass against its level at 75 to 105 Hz: a bass boost peaking at about +11 dB at 41 Hz and falling again under 30 Hz; 3 dB down at about 124 Hz, 6 dB at about 145 Hz and 10 dB at about 166 Hz; about 18 dB per octave from 100 to 200 Hz, then about 30 dB per octave down to the noise floor near 400 Hz. The front driver's stream L0, the matching high-pass: rising about 11 dB per octave from 40 to 80 Hz, 6 dB down at about 143 Hz (the top driver's stream U0, not drawn, at about 131 Hz). The LFE channel reaches the feed 24.7 dB above a main channel](img/sub-feed-response.svg)
 
 ### 1.6 What the speakers send back
 

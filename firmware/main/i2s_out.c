@@ -81,8 +81,7 @@ static uint32_t s_fill_n, s_frames, s_conceal, s_silence, s_under, s_late, s_res
 static int16_t *s_buf[2]; /* the DMA buffers the last two callbacks filled, newest first (NULL: not
                            * a whole DMA buffer) */
 typedef struct {
-    int32_t x1, x2, y1, y2;
-    int64_t e;
+    int32_t x1, x2; /* a filter stage's two integrators, samples x 4096 */
 } bq_t;
 typedef struct {
     bq_t s[2][3]; /* [channel][stage]: the high-pass's two, then the room EQ */
@@ -288,36 +287,36 @@ static inline int16_t gain(int x)
 
 /* Subsonic filter (i2s hpf <Hz>, 0 off and the default, stored by `store`): a 4th-order Butterworth
  * high-pass,
- * two biquads in fixed point (coefficients Q30, states x 256, error feedback; the C5 has no FPU),
- * before the output gain. It takes out the content below the subwoofer's range (film LFE carries
- * much of it), which moves the cone and the port's air most for the least sound: at high levels a
- * ported subwoofer roars there (heard: a DALI SUB E-12 F, port at 36 Hz, flapped on film LFE under
- * about 25 Hz). For a subwoofer feed; off by default, as the board plays full-range feeds too. The
- * DMA buffers can be rewritten after they were filled (patch_in, restore): the input of the last
- * two is kept (s_raw) with the filter state at each one's start (s_snap), and a rewrite runs the
- * filter over both again (refilter), so the state stays whole. A change of coefficients while a
- * filter is on keeps its state (the last samples in and out), so the output goes on without a step
- * (the corner and the EQ depth are set by ear while playing); a filter that was off starts from
- * zero. */
+ * two biquads in fixed point (bq; the C5 has no FPU), before the output gain. It takes out the
+ * content below the subwoofer's range (film LFE carries much of it), which moves the cone and the
+ * port's air most for the least sound: at high levels a ported subwoofer roars there (heard: a DALI
+ * SUB E-12 F, port at 36 Hz, flapped on film LFE under about 25 Hz). For a subwoofer feed; off by
+ * default, as the board plays full-range feeds too. The DMA buffers can be rewritten after they
+ * were filled (patch_in, restore): the input of the last two is kept (s_raw) with the filter state
+ * at each one's start (s_snap), and a rewrite runs the filter over both again (refilter), so the
+ * state stays whole. A change of coefficients while a filter is on keeps its state (the
+ * integrators), so the output goes on without a step (the corner and the EQ depth are set by ear
+ * while playing); a filter that was off starts from zero. */
 int i2s_hpf_hz;
-static int32_t s_hc[3][5]; /* per stage: b0 b1 b2 a1 a2, Q30 */
+static int32_t s_hc[3][3], s_hg = 4096; /* per stage (bq, pk), Q32; the high-pass's gain x 4096 */
 static bool s_hon, s_pon;
 /* Room EQ (i2s peq <Hz> <dB> <Q x 10>, i2s peq off; stored by `store`): one peaking biquad after
  * the high-pass, to take down a room mode at the seat (a boom that rings on after the note; found
  * by ear with test tones, for example 44 Hz, -6 dB, Q 6). Off (0 dB) by default */
 int i2s_peq_hz = 42, i2s_peq_db, i2s_peq_q10 = 40;
 static int16_t s_rawb[2][DMA_FRAMES * 2], *s_raw[2] = {s_rawb[0], s_rawb[1]};
+static int32_t q32(double v) { return (int32_t)lround(v * 4294967296.0); }
 static void hpf_set(int hz)
 {
-    int32_t c[2][5] = {{0}};
+    int32_t c[2][3] = {{0}};
+    double g = 4096;
     if (hz > 0) {
         static const double q[2] = {0.54119610, 1.30656296};
         double w = 2 * M_PI * hz / RATE, cw = cos(w), sw = sin(w);
         for (int k = 0; k < 2; ++k) {
-            double al = sw / (2 * q[k]), a0 = 1 + al, f = (double)(1 << 30) / a0;
-            c[k][0] = (int32_t)lround((1 + cw) / 2 * f), c[k][1] = (int32_t)lround(-(1 + cw) * f),
-            c[k][2] = c[k][0], c[k][3] = (int32_t)lround(-2 * cw * f),
-            c[k][4] = (int32_t)lround((1 - al) * f);
+            double al = sw / (2 * q[k]);
+            c[k][0] = q32(2 * al / (1 + al)), c[k][1] = q32((1 - cw) / al);
+            g *= (1 + cw) / 2 / (1 + al);
         }
     }
     LOCK();
@@ -325,19 +324,18 @@ static void hpf_set(int hz)
         for (int k = 0; k < 2; ++k)
             memset(&s_hs.s[ch][k], 0, sizeof(bq_t)), memset(&s_snap[0].s[ch][k], 0, sizeof(bq_t)),
                 memset(&s_snap[1].s[ch][k], 0, sizeof(bq_t));
-    memcpy(s_hc, c, sizeof(c)), s_hon = hz > 0, i2s_hpf_hz = hz;
+    memcpy(s_hc, c, sizeof(c)), s_hg = (int32_t)lround(g), s_hon = hz > 0, i2s_hpf_hz = hz;
     UNLOCK();
 }
 static bool peq_set(int hz, int db, int q10)
 {
     if (hz < 20 || hz > 200 || db < -15 || db > 6 || q10 < 5 || q10 > 100) return false;
-    int32_t c[5] = {0};
+    int32_t c[3] = {0};
     if (db) {
-        double A = pow(10, db / 40.0), w = 2 * M_PI * hz / RATE, cw = cos(w),
-               al = sin(w) / (2 * q10 / 10.0), f = (double)(1 << 30) / (1 + al / A);
-        c[0] = (int32_t)lround((1 + al * A) * f), c[1] = (int32_t)lround(-2 * cw * f),
-        c[2] = (int32_t)lround((1 - al * A) * f), c[3] = c[1],
-        c[4] = (int32_t)lround((1 - al / A) * f);
+        double A = pow(10, db / 40.0), w = 2 * M_PI * hz / RATE, al = sin(w) / (2 * q10 / 10.0),
+               a0 = 1 + al / A;
+        c[0] = q32(al * (A - 1 / A) / a0), c[1] = q32(2 * al / A / a0),
+        c[2] = q32(sqrt((2 - 2 * cos(w)) / a0));
     }
     LOCK();
     for (int ch = 0; ch < 2 && !s_pon; ++ch)
@@ -348,21 +346,32 @@ static bool peq_set(int hz, int db, int q10)
     UNLOCK();
     return true;
 }
+/* One high-pass stage as two integrators: y = x - x1 - x2, x1 += c0 y, x2 += c1 x1, which is
+ * (1 - z^-1)^2 / (1 + a1 z^-1 + a2 z^-2) with c0 = 1 - a2, c1 = (1 + a1 + a2) / c0; the gain b0 of
+ * both stages is applied once, at the input (s_hg). The peaking stage (pk) is a band-pass on two
+ * integrators added to its input. At 10 Hz the poles are 0.0015 from 1: in a direct form a rounding
+ * error is amplified 460000 times at DC, here 900 times at most (1 / c0), so 32-bit states
+ * (samples x 4096, 16 times full scale; the largest gain to a state or the output is 4.5) and the
+ * upper halves of the products are enough, and silence ends in exact zeros */
+static inline int32_t mulh(int32_t a, int32_t b) { return (int32_t)((int64_t)a * b >> 32); }
 static inline int32_t bq(bq_t *z, const int32_t *c, int32_t x)
 {
-    int64_t a = (int64_t)c[0] * x + (int64_t)c[1] * z->x1 + (int64_t)c[2] * z->x2 -
-                (int64_t)c[3] * z->y1 - (int64_t)c[4] * z->y2 + z->e;
-    int32_t y = (int32_t)(a >> 30);
-    z->e = a - (int64_t)y * (1LL << 30), z->x2 = z->x1, z->x1 = x, z->y2 = z->y1, z->y1 = y;
-    return y;
+    x -= z->x1 + z->x2, z->x1 += mulh(c[0], x), z->x2 += mulh(c[1], z->x1);
+    return x;
+}
+static inline int32_t pk(bq_t *z, const int32_t *c, int32_t x)
+{
+    int32_t a = z->x1, b = a + mulh(c[0], x) - mulh(c[1], a) - mulh(c[2], z->x2);
+    z->x1 = b, z->x2 += mulh(c[2], b);
+    return x + a + b;
 }
 static inline int hpf(hpf_t *h, int ch, int x)
 {
     if (!s_hon && !s_pon) return x;
-    int32_t y = x * 256;
+    int32_t y = x * s_hg;
     if (s_hon) y = bq(&h->s[ch][1], s_hc[1], bq(&h->s[ch][0], s_hc[0], y));
-    if (s_pon) y = bq(&h->s[ch][2], s_hc[2], y);
-    return (y + 128) >> 8;
+    if (s_pon) y = pk(&h->s[ch][2], s_hc[2], y);
+    return (y + 2048) >> 12;
 }
 /* one output sample pair from the raw pair r (s_ch 1: both the same, filtered once) */
 static inline void out2(hpf_t *h, int16_t *o, const int16_t *r)
@@ -411,8 +420,8 @@ static void play(int16_t *o, unsigned n)
  * slack for that one's latency), at least 1. A previous callback late by over 0.1 buffer and a
  * stall ending just before a buffer's end can skip one buffer too many (1.13 ms), which the clock
  * loop then takes back; at most 4 rings are skipped. The low cut and room EQ are not run for the
- * skipped buffers, which nothing plays: 2 or 3 biquads a sample over 15 buffers can hold this
- * interrupt for as long as the DMA takes to need the buffer it has to fill. The filter state
+ * skipped buffers, which nothing plays: 2 or 3 biquads a sample over 15 buffers would hold this
+ * interrupt for up to about half a buffer's time (modelled). The filter state
  * stays as the stall found it, and the skipped buffers' snapshots hold that same state: the next
  * buffer goes on from it, and a rewrite (refilter) starts from it, at the last skipped buffer */
 static uint32_t s_stall; /* DMA buffers skipped so */
@@ -569,9 +578,9 @@ static void put(int64_t now, int64_t t, const pcm_out_t *f)
      * buffers and the one filled at the callback before from s_cb_t + 1 buffer. The time is read
      * here, inside the critical section, and the oldest buffer patched must still be PATCH_US from
      * its read; a callback overdue past that (masked or slow) leaves the frame late, as it was. The
-     * rewrite of at most 96 samples (refilter) fits in PATCH_US with the low cut and room EQ off;
-     * with them on it takes up to about 100 us mono, 200 us stereo (modelled), so PATCH_US covers
-     * its start: it runs in playing order, oldest buffer first, at 1 to 2 us a sample against the
+     * rewrite of at most 96 samples (refilter) fits in PATCH_US in mono (modelled: up to 35 us); in
+     * stereo with the low cut and room EQ on it takes up to about 65 us, so PATCH_US covers its
+     * start: it runs in playing order, oldest buffer first, at under 1 us a sample against the
      * DMA's 23.5 us. */
     bool patch = late && !ahead && patch_ok(now);
     late &= !patch;

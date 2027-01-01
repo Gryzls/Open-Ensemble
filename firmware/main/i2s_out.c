@@ -410,14 +410,21 @@ static void play(int16_t *o, unsigned n)
  * callback's time; the buffers that ended since the last one: the elapsed buffer periods (0.1 of
  * slack for that one's latency), at least 1. A previous callback late by over 0.1 buffer and a
  * stall ending just before a buffer's end can skip one buffer too many (1.13 ms), which the clock
- * loop then takes back; at most 4 rings are skipped */
+ * loop then takes back; at most 4 rings are skipped. The low cut and room EQ are not run for the
+ * skipped buffers, which nothing plays: 2 or 3 biquads a sample over 15 buffers can hold this
+ * interrupt for as long as the DMA takes to need the buffer it has to fill. The filter state
+ * stays as the stall found it, and the skipped buffers' snapshots hold that same state: the next
+ * buffer goes on from it, and a rewrite (refilter) starts from it, at the last skipped buffer */
 static uint32_t s_stall; /* DMA buffers skipped so */
 static void catch_up(int64_t now)
 {
     static int16_t o[2 * DMA_FRAMES];
+    bool hon = s_hon, pon = s_pon;
     int64_t n = ((now - s_cb_t) * 10 + BUF_US) / (BUF_US * 10) - 1;
+    s_hon = s_pon = false;
     for (n = n > 4 * MAX_FRAMES * 4 ? 4 * MAX_FRAMES * 4 : n; n > 0; --n)
         play(o, DMA_FRAMES), ++s_stall;
+    s_hon = hon, s_pon = pon;
 }
 
 /* The DMA callback's time, after play(): the air-to-DAC time of the frame that started in its

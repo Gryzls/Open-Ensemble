@@ -1179,6 +1179,40 @@ static void test_filter_rewrite(void)
     hpf_set(0), peq_set(42, 0, 40), set_out_gain(0);
 }
 
+/* A DMA callback 8 buffers late with the low cut on: the 7 buffers it skips (catch_up) do not run
+ * the filter, so its state and the snapshots are the state before the stall, and the next buffer is
+ * the filter's output from there, at this phase of the tone within 16 bits */
+static void test_filter_catch_up(void)
+{
+    static int16_t o[2 * DMA_FRAMES];
+    int64_t t = 0;
+    hpf_set(25), reset(0), s_stall = 0;
+    for (unsigned k = 0; k < s_cap; ++k) { /* a full ring: 90 ms of 40 Hz */
+        for (int j = 0; j < 192; ++j)
+            s_ring[k * 192 + j] =
+                (int16_t)lround(20000 * sin(2 * M_PI * 40 * (k * 192 + j) / RATE));
+        s_tag[k] = k << 1, s_bt[k] = -1;
+    }
+    for (int b = 0; b < 48; ++b) catch_up(t += BUF_US), play(o, DMA_FRAMES), played(t);
+    TEST_ASSERT_EQUAL_UINT(0, s_stall);
+    hpf_t h = s_hs;
+    TEST_ASSERT_NOT_EQUAL_INT(0, h.s[0][0].x1);
+    catch_up(t += 8 * BUF_US);
+    TEST_ASSERT_EQUAL_UINT(7, s_stall);
+    TEST_ASSERT_EQUAL_UINT((48 + 7) * DMA_FRAMES, s_rd * 192 + s_pos);
+    TEST_ASSERT_EQUAL_INT(h.s[0][0].x1, s_hs.s[0][0].x1);
+    TEST_ASSERT_EQUAL_MEMORY(&h, &s_hs, sizeof(h));
+    play(o, DMA_FRAMES), played(t);
+    TEST_ASSERT_EQUAL_MEMORY(&h, &s_snap[0], sizeof(h));
+    TEST_ASSERT_EQUAL_MEMORY(&h, &s_snap[1], sizeof(h));
+    for (int i = 0; i < DMA_FRAMES; ++i) {
+        int y = hpf(&h, 0, s_ring[(48 + 7) * DMA_FRAMES + i]);
+        TEST_ASSERT_INT_WITHIN(32767, 0, y);
+        TEST_ASSERT_EQUAL_INT(y, o[2 * i]);
+    }
+    hpf_set(0);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1209,5 +1243,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_filter_step);
     RUN_TEST(test_filter_reset);
     RUN_TEST(test_filter_rewrite);
+    RUN_TEST(test_filter_catch_up);
     return UNITY_END();
 }

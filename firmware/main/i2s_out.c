@@ -278,7 +278,7 @@ void i2s_header(uint8_t hdr[2][9])
 }
 
 /* One sample through the output gain, rounded and saturated to 16 bits: every write into a DMA
- * buffer (play, patch_in, restore) goes through it, so it covers every source */
+ * buffer (out2, from play and refilter) goes through it, so it covers every source */
 static inline int16_t gain(int x)
 {
     if (s_gain == 32768 && x == (int16_t)x) return (int16_t)x;
@@ -567,9 +567,12 @@ static void put(int64_t now, int64_t t, const pcm_out_t *f)
      * of s_buf). The DMA hardware can: it reads the 3 buffers in turn, each from the callback of
      * the one before, so the buffer filled at the last callback (s_cb_t) is read from s_cb_t + 2
      * buffers and the one filled at the callback before from s_cb_t + 1 buffer. The time is read
-     * here, inside the critical section, and the oldest buffer written must still be PATCH_US (a
-     * write of at most 96 samples takes a few us) from its read; a callback overdue past that
-     * (masked or slow) leaves the frame late, as it was. */
+     * here, inside the critical section, and the oldest buffer patched must still be PATCH_US from
+     * its read; a callback overdue past that (masked or slow) leaves the frame late, as it was. The
+     * rewrite of at most 96 samples (refilter) fits in PATCH_US with the low cut and room EQ off;
+     * with them on it takes up to about 100 us mono, 200 us stereo (modelled), so PATCH_US covers
+     * its start: it runs in playing order, oldest buffer first, at 1 to 2 us a sample against the
+     * DMA's 23.5 us. */
     bool patch = late && !ahead && patch_ok(now);
     late &= !patch;
     if (late && ((int32_t)(s_newest - rd) > 0 || (ahead >= -1 && s_lrun < 2))) {

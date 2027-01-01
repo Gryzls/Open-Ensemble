@@ -149,9 +149,9 @@ Of a lost frame the L0 samples 4i come again in the next burst's padding copy. A
 
 ### I2S push and the anchor
 
-Code: `i2s_push`, `put` in `i2s_out.c`.
+Code: `i2s_push`, `put`, `out2`, `refilter` in `i2s_out.c`.
 
-`i2s_push` places each frame in the playout ring by its burst time: the anchor margin `LAT_US` (6.0 ms after the first symbol) plus `i2s target` - 1 frames. A push past its hand-off is patched into the queued DMA buffers up to 2 buffers late (`patched`), later it counts `late`. The timeline re-anchors (`resync`) on a push 2 or more frames late, the third late in a row, or a frame past the ring. A PI loop on the mean playout delay trims the I2S clock to the bar's. The ring has one producer (the send task) and one consumer (the DMA callback); `put` copies the frame outside its critical section and publishes the tag after the copy. The output gain (`i2s gain`) scales each sample as it is written into a DMA buffer (`gain` in `play`, `patch_in` and `restore`), so the ring keeps the decoded samples and every source and patch passes it once: one multiplier in 1/32768 steps, computed when the gain is set, then a multiply per sample, rounded and saturated to 16 bits, bypassed at 0 dB. The volume follow sets the same multiplier: `i2s_header` reads the status word of each verified header (pipeline.c), takes a message once two frames in a row carry it, and only the type of the feed (`i2s_follow_feed`, from `feed_use`: 0a for the sub, 0b for the rears, none for the centre).
+`i2s_push` places each frame in the playout ring by its burst time: the anchor margin `LAT_US` (6.0 ms after the first symbol) plus `i2s target` - 1 frames. A push past its hand-off is patched into the queued DMA buffers up to 2 buffers late (`patched`), later it counts `late`. The timeline re-anchors (`resync`) on a push 2 or more frames late, the third late in a row, or a frame past the ring. A PI loop on the mean playout delay trims the I2S clock to the bar's. The ring has one producer (the send task) and one consumer (the DMA callback); `put` copies the frame outside its critical section and publishes the tag after the copy. Each sample passes `out2` as it is written into a DMA buffer, so the ring keeps the decoded samples: the optional low cut (`i2s hpf`, two Butterworth biquads) and room EQ (`i2s peq`, one peaking biquad) in fixed point, then the output gain (`i2s gain`), one multiplier in 1/32768 steps, computed when the gain is set, then a multiply per sample, rounded and saturated to 16 bits (at 0 dB only saturated). `play` keeps the raw input of the last two DMA buffers (`s_raw`) with the filter state at the start of each (`s_snap`); `patch_in` and `restore` write into the raw copy and `refilter` runs the filters and gain over both buffers again, so the output equals one pass over the final input. A coefficient change while a filter is on keeps its state, `ring_reset` clears it, and `catch_up` skips the filters for the buffers it discards. The volume follow sets the gain's multiplier: `i2s_header` reads the status word of each verified header (pipeline.c), takes a message once two frames in a row carry it, and only the type of the feed (`i2s_follow_feed`, from `feed_use`: 0a for the sub, 0b for the rears, none for the centre).
 
 ## 3. Tasks and priorities
 
@@ -162,7 +162,7 @@ Code: `i2s_push`, `put` in `i2s_out.c`.
 | send task | 8 | 3 KiB, static DRAM | demod, PCM, records, I2S push, status lines |
 | esp_timer `hop` callback | 22 | 2 KiB | moves the LO before the next slot |
 | GPTimer alarm ISR | interrupt, IRAM | | ends the PLL settle sleep during a hop |
-| I2S DMA callback | interrupt | | copies one 48-sample buffer out of the playout ring; not IRAM-safe |
+| I2S DMA callback | interrupt | | copies one 48-sample buffer out of the playout ring through the low cut, room EQ and gain; not IRAM-safe |
 | main task | 1 | 3 KiB | console read loop |
 
 ### NVS writes
@@ -181,6 +181,7 @@ The I2S DMA callback is not IRAM-safe, so any flash access stalls the DMA, which
 | layer reach | up to about 0.63 ms |
 | segment decode and BCH | about 0.2 ms; up to 1.9 ms on weak bursts |
 | push to the ring | up to about 5.9 ms after the first symbol |
+| I2S DMA callback, per buffer (modelled) | about 15 us with the low cut and room EQ off, 40 us with the low cut, 55 us with both, 100 us with both in stereo; a patch or restore runs two buffers in the critical section, up to about twice that |
 | anchor margin (`LAT_US`) | 6.0 ms |
 | queued DMA buffers | 2 x 1.13 ms |
 | DAC interpolation filter | about 0.5 ms |
@@ -194,7 +195,7 @@ The LO switch (`phy_chip_set_chan_ana`, the RF PLL with its calibration wait) ta
 
 ## 5. Memory placement
 
-HP SRAM is three 128 KiB banks at 0x40800000, 0x40820000 and 0x40840000. Bank 0 holds IRAM code, `.data`, `.bss` and the first heap region; bank 1 is the modem dump writer's (reserved in `radio.c`, kept free of static RAM by `sram_guard.ld`); bank 2 is heap. The PARLIO ring (64 KiB, DMA-capable) and the slot (about 20 KiB) each need one contiguous block from bank 2 and are allocated before Wi-Fi starts, which otherwise splits it. `linker.lf` places `gate_task`, `run_blocks`, `ring_head`, `demod_feed`, `demod_span`, `fir8`, the demodulator tables and `clk_write` in IRAM, so idle gaps cause no cache misses; `clk_write` writes the I2S divider's fraction alone after the first write and never a fraction 1/n, which the C5 drops. LP SRAM holds what is touched once per burst (whitening sequence, GF(2^9) tables, the output frames, the playout ring). Asserts are silent and the IDF log is compiled out, so crash output carries addresses only; `say()` is not affected.
+HP SRAM is three 128 KiB banks at 0x40800000, 0x40820000 and 0x40840000. Bank 0 holds IRAM code, `.data`, `.bss` and the first heap region; bank 1 is the modem dump writer's (reserved in `radio.c`, kept free of static RAM by `sram_guard.ld`); bank 2 is heap. The I2S output's raw copies, filter states and coefficients are about 900 bytes of the static data in bank 0. The PARLIO ring (64 KiB, DMA-capable) and the slot (about 20 KiB) each need one contiguous block from bank 2 and are allocated before Wi-Fi starts, which otherwise splits it. `linker.lf` places `gate_task`, `run_blocks`, `ring_head`, `demod_feed`, `demod_span`, `fir8`, the demodulator tables and `clk_write` in IRAM, so idle gaps cause no cache misses; `clk_write` writes the I2S divider's fraction alone after the first write and never a fraction 1/n, which the C5 drops. LP SRAM holds what is touched once per burst (whitening sequence, GF(2^9) tables, the output frames, the playout ring). Asserts are silent and the IDF log is compiled out, so crash output carries addresses only; `say()` is not affected.
 
 ## 6. Undocumented PHY calls
 
@@ -238,8 +239,8 @@ User commands:
 | `i2s follow on\|off` | volume follow (on by default): on the sub and rear feeds, the bar's volume messages (sub 0a, rears 0b, value / 4 dB, held at -20 dB at and below volume 10) are added to `i2s gain`, the total capped at 0 dB; stored by `store`, the last value also in an audio gap |
 | `i2s follow sub on\|off` | the bar's Woofer level (message 12) added too, sub feed only (on by default), stored by `store` |
 | `i2s vol <v>`, `i2s sub <q>` | test: as if the bar sent volume value v or Woofer level q (quarter dB) |
-| `i2s hpf <0\|10..60>` | subsonic filter (low cut): a 4th-order Butterworth high-pass at this corner, Hz, before the output gain; 0 (off) by default, for a ported subwoofer on the sub feed; stored by `store` |
-| `i2s peq <Hz> <dB> <Q x 10>`, `i2s peq off` | room EQ: one peaking filter after the high-pass, 20 to 200 Hz, -15 to +6 dB, Q 0.5 to 10; off (0 dB) by default, to take down a room mode; stored by `store` |
+| `i2s hpf <0\|10..60>` | subsonic filter (low cut): a 4th-order Butterworth high-pass at this corner, Hz, before the output gain, on whatever feed the board plays; 0 (off) by default, meant for a ported subwoofer on the sub feed; stored by `store` |
+| `i2s peq <Hz> <dB> <Q x 10>`, `i2s peq off` | room EQ: one peaking filter after the high-pass, 20 to 200 Hz, -15 to +6 dB, Q 0.5 to 10, on whatever feed the board plays; off (0 dB) by default, to take down a room mode; stored by `store` |
 | `hq on\|off` | full-layer mode on the I2S output (16 bits, two frames later; the PCM records are unchanged), off at boot unless stored by `store` |
 | `stats`, `i2s` | one status line each |
 | `restart`, `download` | software restart / restart into ROM download mode |

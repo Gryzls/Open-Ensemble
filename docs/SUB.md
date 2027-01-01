@@ -10,9 +10,17 @@ A PCM5102A DAC board into the LFE input of an active subwoofer, or of a plate am
 
 ## Filtering
 
-The soundbar low-passes the feed, with the crossover near 140 to 145 Hz. Below that the feed has a bass boost of about 11 dB, peaking near 41 Hz. Under 30 Hz it falls again but does not stop, and a ported subwoofer can flap its port below its tuning: the DALI SUB E-12 F did on scenes below about 25 Hz. If the subwoofer or plate amplifier has a subsonic or low-cut filter, turn it on; if not, the board has one: `l` in the tool, or `i2s hpf 25` (a 4th-order high-pass at 25 Hz), then `s` in the tool or `store` on the console. A room mode shows up as one note that booms on every scene; a cut of a few dB at that frequency does more than any level setting (in one room 6 dB at 44 Hz). Use the subwoofer's EQ if it has one, or the board's: `i2s peq 44 -6 60` (44 Hz, -6 dB, Q 6), then `e` in the tool steps its depth and `s` stores it. Both are off by default.
+The soundbar low-passes the feed, with the crossover near 140 to 145 Hz. Below that the feed has a bass boost of about 11 dB, peaking near 41 Hz. Under 30 Hz it falls again but does not stop.
 
 ![The subwoofer feed over frequency: a bass boost of about 11 dB near 41 Hz, falling again under 30 Hz, and a low-pass that crosses over to the rear speakers near 140 to 145 Hz](img/sub-feed-response.svg)
+
+### Low cut
+
+A ported subwoofer can flap its port on scenes below its tuning: the DALI SUB E-12 F did below about 25 Hz. If the subwoofer or plate amplifier has its own subsonic or low-cut filter, turn that on. If not, use the board's: `l` in the tool steps it through off, 20, 25, 28, 30 and 35 Hz (the key is not in the footer, `?` lists it), or type `i2s hpf 25` on the console for a 4th-order high-pass at 25 Hz. Start at 25 Hz. `s` in the tool or `store` on the console keeps it.
+
+### Room EQ
+
+A room mode is one note that booms on every scene and rings on. A cut of a few dB at that note does more than any level setting. Find the note by ear, with bass test tones at your seat; in one room it was 44 Hz. If the subwoofer has its own EQ, make the cut there. If not, use the board's: `i2s peq 44 -6 60` on the console sets the note and the width (44 Hz, -6 dB, Q 6), then `e` in the tool steps the depth through off, -3, -6, -9 and -12 dB. `s` or `store` keeps it. Both filters are off by default and apply to whatever the board plays.
 
 ## Subwoofers that work
 
@@ -68,3 +76,4 @@ For the board and the reception, see the [README](../README.md#troubleshooting) 
 | `Link: GOOD` but no bass | no bass in the scene, or the DAC output is off | Play something with bass and press `p` to hear the feed on the PC; if it is there, check the DAC |
 | The remote does not change the level | the follow is off, or the soundbar's own sub is disconnected | Press `w` until it shows volume and Woofer; power the soundbar's sub |
 | A steady hum | possibly a ground loop between the USB supply and the amplifier | Check the supply and the audio cable |
+| The port chuffs or flaps on loud scenes | content below the subwoofer's tuning | Turn on the low cut (`l`, or `i2s hpf 25`) |

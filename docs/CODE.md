@@ -181,7 +181,7 @@ The I2S DMA callback is not IRAM-safe, so any flash access stalls the DMA, which
 | layer reach | up to about 0.63 ms |
 | segment decode and BCH | about 0.2 ms; up to 1.9 ms on weak bursts |
 | push to the ring | up to about 5.9 ms after the first symbol |
-| I2S DMA callback, per buffer (modelled) | about 15 us with the low cut and room EQ off, 40 us with the low cut, 55 us with both, 100 us with both in stereo; a patch or restore runs two buffers in the critical section, up to about twice that |
+| I2S DMA callback, per buffer | about 15 us with the low cut and room EQ off, 40 us with the low cut, 55 us with both, 100 us with both in stereo (modelled); a patch or restore runs two buffers in the critical section, up to about twice that. Measured on the sub feed, the playout timing does not move, but the time comes out of the layer reach: with the low cut about one frame in four to eight plays without refinement layers, with both filters about four in ten (3 to 4 % with the filters off) |
 | anchor margin (`LAT_US`) | 6.0 ms |
 | queued DMA buffers | 2 x 1.13 ms |
 | DAC interpolation filter | about 0.5 ms |

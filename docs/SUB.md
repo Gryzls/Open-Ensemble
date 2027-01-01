@@ -20,7 +20,7 @@ In the setup tool, `b` opens the Subwoofer dialog, which sets the low cut, the r
 
 ### Room EQ
 
-A room mode is one note that booms on every scene and rings on. A cut of a few dB at that note does more than any level setting. Find the note by ear, with bass test tones at your seat; in one room it was 44 Hz. If the subwoofer has its own EQ, make the cut there. If not, use the board's: the dialog or `i2s peq 44 -6 60` on the console sets the note, the depth and the width (44 Hz, -6 dB, Q 6), and `e` in the tool steps the depth through off, -3, -6, -9 and -12 dB. `s` or `store` keeps it. Both filters are off by default and apply to whatever the board plays.
+A room mode is one note that booms on every scene and rings on. A cut of a few dB at that note does more than any level setting. Find the note by ear, with bass test tones at your seat; in one room it was 44 Hz. If the subwoofer has its own EQ, make the cut there. If not, use the board's: the dialog or `i2s peq 44 -6 60` on the console sets the note, the depth and the width (44 Hz, -6 dB, Q 6), and `e` in the tool steps the depth through off, -3, -6, -9 and -12 dB. `s` or `store` keeps it. Both filters are off by default and apply to whatever the board plays. They cost the board decode time: with both on, about four frames in ten play with 8 bits instead of 12, which a subwoofer does not show.
 
 ## Subwoofers that work
 

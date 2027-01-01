@@ -7,9 +7,10 @@ reception per channel, the board's DAC and playback on this PC with its level an
 Forget bar (c) and Play on PC (p) are buttons that show their state; a, i, h, + -, v, t, r, d, ? and q are in the
 footer (h: output mode, 12-bit low latency or 16-bit with full layers two frames later, `hq on|off`; + or = or ] and
 - or _ or [: the DAC's gain in 1 dB steps, `i2s gain <dB>`, -40 to +12). Not in the footer: w, follow the bar's
-volume and Woofer level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`; l, the subsonic
-filter (low cut) through off, 20, 25, 28, 30 and 35 Hz, `i2s hpf <Hz>`; e, the room EQ's depth at its frequency
-through off, -3, -6, -9 and -12 dB, `i2s peq <Hz> <dB> <Q x 10>`. Store keeps them all.
+volume and Woofer level, the volume only, or neither, `i2s follow on|off` and `i2s follow sub on|off`; b, a dialog with
+all the subwoofer settings (low cut, room EQ, volume follow); l, the subsonic filter (low cut) through off, 20, 25, 28,
+30 and 35 Hz, `i2s hpf <Hz>`; e, the room EQ's depth at its frequency through off, -3, -6, -9 and -12 dB,
+`i2s peq <Hz> <dB> <Q x 10>`. Store keeps them all.
 
 At connect it sends `records off` and `start` (status reports on, no packets), then polls `stats`, `chan` and `i2s`
 every 5 s. Without --port it picks the ESP32-C5 USB serial port (303a:1001), asks if there are several, and waits
@@ -96,6 +97,11 @@ BY = {
     'none': 'no sound yet',
     'undecided': 'not decided yet',
 }
+# volume follow: `i2s follow` and `i2s follow sub`
+FOLLOW_MODES = ('volume and Woofer', 'volume only', 'off')
+HPF_STEPS = (0, 20, 25, 28, 30, 35)  # low cut, Hz
+PEQ_STEPS = (0, -3, -6, -9, -12)  # room EQ depth, dB
+PEQ_Q10 = (20, 40, 60, 100)  # room EQ width, Q x 10
 # the verdicts that get better only after 10 s
 RANK = {'GOOD': 0, 'WEAK': 1, 'DISTURBED': 2, 'BAD': 3}
 NEVER = re.compile(
@@ -277,6 +283,10 @@ class State:
     def dry_min(self):
         return sum(last(self.hist['under'], 60)) + sum(last(self.hist['pcdry'], 60))
 
+    def follow_mode(self):
+        """What the board follows, one of FOLLOW_MODES."""
+        return FOLLOW_MODES[0 if self.subf else 1] if self.follow else FOLLOW_MODES[2]
+
 
 def verdict(st, now):
     """(word, reason) for `Link:`, before the hysteresis."""
@@ -374,6 +384,22 @@ def follow_text(st):
     db = max(st.vol if st.vol is not None else -80, -80) / 4 + ((st.woofer or 0) / 4 if sub else 0)
     db = min(db, -(st.dac_gain or 0)) if (st.dac_gain or 0) + db > 0 else db
     return f'{"volume and Woofer" if sub else "volume"}, {db:+.1f} dB'
+
+
+def sub_cmds(st, cut, peq, follow):
+    """The console commands for the Subwoofer dialog's fields that differ from the board's: the low cut in Hz, the room
+    EQ as (Hz, dB, Q x 10), the follow mode (FOLLOW_MODES)."""
+    cmds = [f'i2s hpf {cut}'] if cut != st.hpf else []
+    if peq != st.peq:
+        # a new frequency or width goes along with depth off too: `e` steps the depth there later
+        off = not peq[1] and peq[::2] == st.peq[::2]
+        cmds.append('i2s peq off' if off else 'i2s peq {} {} {}'.format(*peq))
+    if follow != st.follow_mode():
+        # off leaves the Woofer on for the next time, as `w` does
+        on, sub = follow != FOLLOW_MODES[2], follow != FOLLOW_MODES[1]
+        cmds += [f'i2s follow {"on" if on else "off"}'] if on != st.follow else []
+        cmds += [f'i2s follow sub {"on" if sub else "off"}'] if sub != st.subf else []
+    return cmds
 
 
 def parse(st, line, now):
@@ -957,6 +983,7 @@ ACT = {
     'h': 'h Output mode',
     'g': '+/- DAC gain',
     'w': 'w Follow volume',
+    'b': 'b Subwoofer',
     'l': 'l Low cut',
     'e': 'e Room EQ',
     'v': 'v Spectrum',
@@ -975,6 +1002,7 @@ EXPECT = {
     'h': ('# OK hq=',),
     'g': ('i2s=',),
     'w': ('i2s=',),
+    'b': ('i2s=', ' acq '),
     'l': ('i2s=',),
     'e': ('i2s=',),
     'feed': ('feed=', ' acq '),
@@ -1024,10 +1052,22 @@ Screen.-wide #recbox { height: 6; }
 #status { height: 1; padding: 0 1; }
 #status.-error { color: $error; }
 #status.-warn { color: $warning; }
-Confirm { align: center middle; }
-Confirm > Vertical { width: 56; height: auto; border: round $primary; padding: 0 1; background: $panel; }
-Confirm Horizontal { height: auto; align: center middle; margin-top: 1; }
-Confirm Button { margin: 0 2; }
+Confirm, SubDialog { align: center middle; }
+Confirm > Vertical, SubDialog > Vertical {
+    width: 56; height: auto; border: round $primary; padding: 0 1; background: $panel;
+}
+Confirm Horizontal, SubDialog .buttons { height: auto; align: center middle; margin-top: 1; }
+Confirm Button, SubDialog Button { margin: 0 2; }
+SubDialog > Vertical { width: 72; padding: 1 2; }
+SubDialog .row { height: 1; margin-bottom: 1; }
+SubDialog .row > Label { width: 33; }
+SubDialog .row > .unit { width: 5; }
+SubDialog Input { width: 5; }
+SubDialog Select { width: 10; margin-right: 1; }
+SubDialog #follow { width: 23; }
+SubDialog Input:focus, SubDialog Select:focus > SelectCurrent { background: $primary 40%; }
+SubDialog #hint { height: 2; margin-top: 1; color: $foreground-muted; }
+SubDialog #hint.-error { color: $text-error; }
 """
 
 
@@ -1042,8 +1082,20 @@ def ui():
     from textual.geometry import Region
     from textual.screen import ModalScreen
     from textual.strip import Strip
+    from textual.validation import Integer
     from textual.widget import Widget
-    from textual.widgets import Button, Footer, Header, Label, ListItem, ListView, Sparkline, Static
+    from textual.widgets import (
+        Button,
+        Footer,
+        Header,
+        Input,
+        Label,
+        ListItem,
+        ListView,
+        Select,
+        Sparkline,
+        Static,
+    )
 
     class Lines(Message, namespace='board'):
         def __init__(self, lines, bad):
@@ -1090,6 +1142,77 @@ def ui():
 
         def action_answer(self, yes):
             self.dismiss(yes)
+
+    class SubDialog(ModalScreen):
+        """b: the subwoofer settings, each field at the board's value. Returns the commands to send (sub_cmds), None when
+        cancelled."""
+
+        BINDINGS = [Binding('escape', 'dismiss', 'Cancel')]
+
+        def __init__(self, st):
+            super().__init__()
+            self.st, self.filters = st, st.hpf is not None and st.peq is not None
+
+        def compose(self):
+            st = self.st
+
+            def pick(key, values, now, text=str):
+                # a value set on the console that is not in the list goes last
+                vals = (*values, *(() if now in values else (now,)))
+                opts = [(text(v), v) for v in vals]
+                return Select(opts, value=now, allow_blank=False, compact=True, id=key)
+
+            with Vertical() as v:
+                v.border_title = ' Subwoofer '
+                if self.filters:
+                    hz, db, q = st.peq
+                    with Horizontal(classes='row'):
+                        yield Label('Low cut')
+                        yield pick('cut', HPF_STEPS, st.hpf, lambda v: f'{v} Hz' if v else 'off')
+                    with Horizontal(classes='row'):
+                        yield Label('Room EQ: frequency, depth, width')
+                        yield Input(
+                            str(hz),
+                            type='integer',
+                            max_length=3,
+                            validators=Integer(20, 200),
+                            compact=True,
+                            id='hz',
+                        )
+                        yield Label(' Hz', classes='unit')
+                        yield pick('db', PEQ_STEPS, db, lambda v: f'{v} dB' if v else 'off')
+                        yield pick('q', PEQ_Q10, q, lambda v: f'Q {v / 10:g}')
+                else:
+                    yield Static('This firmware has no low cut or room EQ.', classes='row')
+                with Horizontal(classes='row'):
+                    yield Label("Follow the soundbar's volume")
+                    yield pick('follow', FOLLOW_MODES, st.follow_mode())
+                with Horizontal(classes='buttons'):
+                    yield Button('Apply', id='apply', compact=True, action='screen.apply')
+                    yield Button(
+                        'Apply and store', id='keep', compact=True, action='screen.apply(True)'
+                    )
+                    yield Button('Esc Cancel', id='cancel', compact=True, action='screen.dismiss')
+                if self.filters:
+                    yield Static(
+                        'Both filters are off by default. The low cut protects a ported sub below '
+                        "its tuning; the EQ cuts a room's booming note.",
+                        id='hint',
+                    )
+
+        def action_apply(self, store=False):
+            cut, peq = self.st.hpf, self.st.peq
+            if self.filters:
+                hz = self.query_one('#hz', Input)
+                if not hz.is_valid:
+                    hint = self.query_one('#hint', Static)
+                    hint.update('Room EQ: enter a frequency from 20 to 200 Hz.')
+                    hint.add_class('-error')
+                    return hz.focus()
+                cut, db, q = (self.query_one(k, Select).value for k in ('#cut', '#db', '#q'))
+                peq = (int(hz.value), db, q)
+            follow = self.query_one('#follow', Select).value
+            self.dismiss(sub_cmds(self.st, cut, peq, follow) + ['store'] * store)
 
     class Bars(Widget):
         """The spectrum bars, one string per row: show() redraws only the rows that changed, without layout or markup
@@ -1158,6 +1281,13 @@ def ui():
                 tooltip="follow the bar's volume and Woofer, the volume only, or off",
             ),
             Binding(
+                'b,B',
+                'subwoofer',
+                'Subwoofer',
+                show=False,
+                tooltip='subwoofer settings: low cut, room EQ, volume follow',
+            ),
+            Binding(
                 'l,L',
                 'hpf',
                 'Low cut',
@@ -1198,6 +1328,8 @@ def ui():
             self.st, self.vd, self.cmds, self.quitting = State(gone=ser is None), Verdict(), queue.Queue(), threading.Event()  # fmt: skip
             self.live = self.pending = self.armed = self.feed_req = None
             self.pend_t = self.armed_t = 0
+            # the Subwoofer dialog's commands still to send, and the one sent last
+            self.steps, self.step = [], ''
             self.status, self.last_state, self.said, self.announced, self.damaged = '', None, set(), False, 0  # fmt: skip
             self.pc_prev, self.levels, self.lvl = (0, 0), deque(maxlen=120), None
             self.ring = np.zeros(4096, '<i2') if np is not None else None
@@ -1242,7 +1374,7 @@ def ui():
             yield Footer(compact=True)
 
         def on_mount(self):
-            self.home = self.screen  # the dashboard, also while the confirm is on top
+            self.home = self.screen  # the dashboard, also while a dialog is on top
             self.plot, self.specbox = (
                 self.home.query_one('#plot', Bars),
                 self.home.query_one('#specbox'),
@@ -1404,6 +1536,8 @@ def ui():
                     else f'ERROR The board refused "{cmd}". Flash the current firmware.',
                     True,
                 )
+            if k == 'b' and self.steps:
+                return self.sub_step()
             res = {
                 'f': 'searching for the bar. The TV must be playing sound.',
                 's': f'channels {mhz(st.pair[0])} + {mhz(st.pair[1])} MHz saved on the board',
@@ -1412,7 +1546,8 @@ def ui():
                 'h': '16-bit, full layers, 9 ms more delay' if st.hq else '12-bit, low latency',
                 'i': f'board DAC {"on" if st.i2s else "off"}',
                 'g': f'{st.dac_gain} dB',
-                'w': ('volume and Woofer' if st.subf else 'volume only') if st.follow else 'off',
+                'w': st.follow_mode(),
+                'b': 'applied and stored' if self.step == 'store' else 'applied, press s to store',
                 'l': f'{st.hpf} Hz' if st.hpf else 'off',
                 'e': f'{st.peq[0]} Hz {st.peq[1]} dB' if st.peq and st.peq[1] else 'off',
                 'p': 'on',
@@ -1977,8 +2112,6 @@ def ui():
                 return self.say(f'{ACT["g"]}: gain at limit, {cur} dB', True)
             self.send(f'i2s gain {new}', kind='g')
 
-        HPF_STEPS = (0, 20, 25, 28, 30, 35)
-
         def action_hpf(self):
             if self.st.gone:
                 return self.say(NO_BOARD, True)
@@ -1986,10 +2119,8 @@ def ui():
                 return self.say(
                     f'{ACT["l"]}: this firmware has no low cut. Flash the current firmware.', True
                 )
-            nxt = [h for h in self.HPF_STEPS if h > self.st.hpf]
+            nxt = [h for h in HPF_STEPS if h > self.st.hpf]
             self.send(f'i2s hpf {nxt[0] if nxt else 0}', kind='l')
-
-        PEQ_STEPS = (0, -3, -6, -9, -12)
 
         def action_peq(self):
             if self.st.gone:
@@ -1999,7 +2130,7 @@ def ui():
                     f'{ACT["e"]}: this firmware has no room EQ. Flash the current firmware.', True
                 )
             hz, db, q = self.st.peq
-            nxt = [d for d in self.PEQ_STEPS if d < db]
+            nxt = [d for d in PEQ_STEPS if d < db]
             d = nxt[0] if nxt else 0
             self.send(f'i2s peq {hz} {d} {q}' if d else 'i2s peq off', kind='e')
 
@@ -2017,6 +2148,31 @@ def ui():
                 self.send('i2s follow sub off', kind='w')
             else:  # volume only: off, with the Woofer on again for the next press
                 self.send('i2s follow off', 'i2s follow sub on', kind='w')
+
+        def action_subwoofer(self):
+            if self.st.gone:
+                return self.say(NO_BOARD, True)
+            if self.st.follow is None:
+                return self.say(
+                    f'{ACT["b"]}: this firmware has no subwoofer settings. Flash the current firmware.',
+                    True,
+                )
+
+            def answer(cmds):
+                if self.st.gone:  # unplugged while the dialog was open
+                    return self.say(NO_BOARD, True)
+                if not cmds:
+                    return self.say(f'{ACT["b"]}: nothing changed', True)
+                self.steps = cmds
+                self.sub_step()
+
+            self.push_screen(SubDialog(self.st), answer)
+
+        def sub_step(self):
+            """Sends the Subwoofer dialog's next command, each on the reply to the one before (done())."""
+            self.step = self.steps.pop(0)
+            self.st.storing |= self.step == 'store'
+            self.send(self.step, kind='b')
 
         def action_dac(self):
             if self.st.gone:
@@ -2249,6 +2405,21 @@ def selftest_parser():
     parse(st, '# OK freq=5773 dump=1 hdrok=1550 hdrfix=3 hdrfail=4', t + 12)
     assert [st.total[k] for k in ('hdrok', 'hdrfix', 'hdrfail')] == [550, 1, 3]
     assert st.hdr_min(t + 12) == 3 and st.hdr_min(t + 80) == 0
+    parse(st, '# OK i2s=1 gain=0 follow=1 subf=1 hpf=0 peq=42,0,40', t + 7)
+    both, vol, off = FOLLOW_MODES
+    assert sub_cmds(st, 0, (42, 0, 40), both) == []
+    assert sub_cmds(st, 25, (44, -6, 60), vol) == [
+        'i2s hpf 25',
+        'i2s peq 44 -6 60',
+        'i2s follow sub off',
+    ]
+    assert sub_cmds(st, 0, (44, 0, 40), off) == ['i2s peq 44 0 40', 'i2s follow off']
+    parse(st, '# OK i2s=1 gain=0 follow=1 subf=0 hpf=25 peq=44,-6,60', t + 7)
+    assert sub_cmds(st, 25, (44, 0, 60), off) == [
+        'i2s peq off',
+        'i2s follow off',
+        'i2s follow sub on',
+    ]
     assert spark([0, 4, 8], 3) == ' ▄█'
     sim, sst = SimPort('oldfw'), State()
     sim.write(b'stats\nchan\ni2s\nfeed list\n')
@@ -2450,6 +2621,39 @@ async def selftest_ui(App):
         await pilot.press('r')
         check('r Restart: the board restarts', 'Link: OFF')
 
+    async def subwoofer(pilot, go, check, app):
+        """b: the dialog sets the low cut, room EQ and follow in one go and stores them; a wrong frequency keeps it open,
+        Esc changes nothing, and without the filters in the firmware only the follow is there."""
+        await go(6)
+        await pilot.press('b')
+        check('Subwoofer', 'Low cut', '42', 'Q 4', 'volume and Woofer', 'Apply and store', 'Esc Cancel')  # fmt: skip
+        await pilot.press('enter', 'down', 'down', 'enter')  # 25 Hz
+        await pilot.press('tab', '4', 'tab', 'enter', 'down', 'down', 'enter')  # 4 Hz, -6 dB
+        await pilot.press('tab', 'enter', 'down', 'enter')  # Q 6
+        await pilot.press('tab', 'enter', 'down', 'enter')  # volume only
+        await pilot.press('tab', 'tab', 'enter')
+        check('25 Hz', '-6 dB', 'Q 6', 'volume only', 'enter a frequency from 20 to 200 Hz')
+        st, count = app.st, app.st.count
+        assert st.hpf == 0 and app.focused.id == 'hz'
+        await pilot.press('end', '4', 'tab', 'tab', 'tab', 'tab', 'tab', 'enter')
+        await go(1)
+        check('b Subwoofer: applied and stored')
+        assert st.hpf == 25 and st.peq == (44, -6, 60) and st.follow and not st.subf, st
+        assert st.count == count + 1 and st.stored == st.pair and app.pending is None
+        await pilot.press('b')
+        check('25 Hz', '44', '-6 dB', 'Q 6', 'volume only')
+        await pilot.press('enter', 'down', 'enter', 'escape')  # 28 Hz, not applied
+        await go(1)
+        check('b Subwoofer: nothing changed')
+        assert st.hpf == app.ser.hpf == 25
+        st.hpf = st.peq = None  # older firmware
+        await pilot.press('b')
+        check('This firmware has no low cut or room EQ', "Follow the soundbar's volume")
+        await pilot.press('enter', 'down', 'enter', 'tab', 'enter')  # off
+        await go(1)
+        check('b Subwoofer: applied, press s to store')
+        assert not st.follow and st.subf and st.count == count + 1
+
     async def mode12(pilot, go, check, app):
         """The default mode on screen and in the footer; h switches to 16-bit and the refinement rate follows."""
         await go(3)
@@ -2496,8 +2700,9 @@ async def selftest_ui(App):
     async def noboard(pilot, go, check, app):
         await go(5)
         check('Link: NO BOARD', 'f Find bar: no board', 'Board disconnected')
-        await pilot.press('f')
-        check('No board found on USB')
+        for key in 'f', 'b':
+            await pilot.press(key)
+            check('No board found on USB')
         await go(10)
         app.retry()
         await go(4)
@@ -2550,6 +2755,7 @@ async def selftest_ui(App):
             ('oldfw', oldfw),
             ('normal', switch),
             ('normal', headers),
+            ('normal', subwoofer),
             ('normal', mode12),
             ('hq', mode16),
         ):

@@ -1127,6 +1127,58 @@ static void test_filter_reset(void)
     hpf_set(0);
 }
 
+/* The DMA output of nbuf buffers at target 1, each buffer's content when the DMA is done with it
+ * (its next refill). About one frame in 5 is lost (restored from the next burst's padding copy,
+ * whole or its tail) and one in 5 pushed after its hand-off (patched in), both into buffers already
+ * filled; the same sequence at every call */
+static void rewrites(int16_t *out, unsigned nbuf)
+{
+    static int16_t buf[3][2 * DMA_FRAMES];
+    pcm_out_t f = {0};
+    double tc = 300, ta = 0; /* next callback, push */
+    reset(0), s_tgt = 1, ring_reset(0), lcg = 1;
+    memset(buf, 0, sizeof(buf));
+    for (uint32_t i = 0, cb = 0; cb < nbuf; ++i) {
+        double tb = i * 4519.95;
+        bool lost = i && !rnd(5), late = i && !rnd(5);
+        pcm_out_t last = f;
+        f = fr(i, 14, 3), f.has_pad = 1;
+        for (int j = 0; j < 48; ++j) f.pad[j] = last.pcm[0][4 * j];
+        /* the hand-off is 6.0-7.1 ms after the burst; pushed in burst order */
+        ta = fmax(ta, tb + (late ? 7200 + rnd(900) : 2700 + rnd(1500)));
+        for (; tc <= ta && cb < nbuf; ++cb, tc += DMA_FRAMES * 1e6 / RATE) {
+            memcpy(out + 2 * DMA_FRAMES * cb, buf[cb % 3], sizeof(buf[0]));
+            play(buf[cb % 3], DMA_FRAMES), s_cb_t = (int64_t)tc;
+        }
+        if (!lost) put((int64_t)ta, (int64_t)tb, &f), restore((int64_t)ta, (int64_t)tb, &f);
+    }
+}
+
+/* Rewritten DMA buffers go through the filters as if their final input had been there from the
+ * start: the output equals, bit for bit, one pass of the low cut, room EQ and gain over the output
+ * of the same sequence with the filters off at 0 dB (the final input itself) */
+static void test_filter_rewrite(void)
+{
+    enum { NBUF = 600 };
+    static int16_t in[2 * DMA_FRAMES * NBUF], out[2 * DMA_FRAMES * NBUF];
+    rewrites(in, NBUF);
+    hpf_set(25), set_out_gain(-3);
+    TEST_ASSERT_TRUE(peq_set(44, -6, 60));
+    rewrites(out, NBUF);
+    hpf_t h = {0};
+    unsigned bad = 0;
+    for (unsigned i = 0; i < DMA_FRAMES * NBUF; ++i) {
+        int16_t w = gain(hpf(&h, 0, in[2 * i]));
+        bad += out[2 * i] != w || out[2 * i + 1] != w;
+    }
+    printf("filters over rewritten buffers: patched %u restored %u partial %u, %u samples differ\n",
+           s_patched, s_restored, s_rpart, bad);
+    TEST_ASSERT_GREATER_THAN_UINT(0, s_patched);
+    TEST_ASSERT_GREATER_THAN_UINT(0, s_restored);
+    TEST_ASSERT_EQUAL_UINT(0, bad);
+    hpf_set(0), peq_set(42, 0, 40), set_out_gain(0);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1156,5 +1208,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_filter_clip);
     RUN_TEST(test_filter_step);
     RUN_TEST(test_filter_reset);
+    RUN_TEST(test_filter_rewrite);
     return UNITY_END();
 }

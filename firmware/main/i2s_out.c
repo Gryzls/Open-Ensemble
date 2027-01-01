@@ -270,7 +270,7 @@ void i2s_header(uint8_t hdr[2][9])
  * buffer (play, patch_in, restore) goes through it, so it covers every source */
 static inline int16_t gain(int x)
 {
-    if (s_gain == 32768) return (int16_t)x;
+    if (s_gain == 32768 && x == (int16_t)x) return (int16_t)x;
     int64_t y = ((int64_t)x * s_gain + 16384) >> 15;
     return y > 32767 ? 32767 : y < -32768 ? -32768 : (int16_t)y;
 }

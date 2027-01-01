@@ -1054,6 +1054,27 @@ static void test_lowcut_eq(void)
     peq_set(42, 0, 40);
 }
 
+/* A filter's output over 16 bits clips at unity gain, it does not wrap: a boosted tone through the
+ * DMA buffers' path keeps its sign and peaks at full scale */
+static void test_filter_clip(void)
+{
+    set_out_gain(0);
+    TEST_ASSERT_TRUE(peq_set(44, 6, 60));
+    hpf_t h = {0};
+    int lo = 0, hi = 0;
+    for (int i = 0; i < 2 * RATE; ++i) {
+        int16_t x = (int16_t)lround(27557 * sin(2 * M_PI * 44 * i / RATE)), r[2] = {x, x}, o[2];
+        out2(&h, o, r);
+        for (int c = 0; c < 2; ++c) {
+            if (abs(x) > 1000) TEST_ASSERT_TRUE((o[c] > 0) == (x > 0));
+            lo = o[c] < lo ? o[c] : lo, hi = o[c] > hi ? o[c] : hi;
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(32767, hi);
+    TEST_ASSERT_EQUAL_INT(-32768, lo);
+    peq_set(42, 0, 40);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1;
@@ -1080,5 +1101,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_gain);
     RUN_TEST(test_follow);
     RUN_TEST(test_lowcut_eq);
+    RUN_TEST(test_filter_clip);
     return UNITY_END();
 }
